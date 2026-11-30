@@ -26,7 +26,8 @@ GLOBAL rollVelocityPID TO PIDLOOP(0.03, 0.01, 0.0625, -0.5, 0.5).
 GLOBAL rollVelocity TO SHIP:ANGULARVEL * SHIP:FACING:VECTOR.
 SET rollVelocityPID:SETPOINT TO 0.
 
-// set the first three action groups to substitute for the first PID
+// action groups 1 to 3 adjust the roll velocity PID (its setpoint is set back to 0 in the loop below) and 4 to 9 the gains
+// of the roll torque PID
 // this is solely for testing
 ON AG1 {SET rollVelocityPID:Setpoint TO rollVelocityPID:Setpoint + 5. RETURN TRUE.}
 ON AG2 {SET rollVelocityPID:Setpoint TO rollVelocityPID:Setpoint - 5. RETURN TRUE.}

@@ -3,7 +3,7 @@
 PARAMETER finalInclination IS 0.			// The desired final inclination of the orbit
 PARAMETER delayForEngines IS FALSE.			// whether or not to delay for engines to spool up before launch
 											// if enabled, stages the hold-down clamps and SRBs after LF engines have reached full thrust
-PARAMETER targetAltitude IS "Default".			// The altitude of the end of the gravity turn
+PARAMETER targetAltitude IS "Default".			// The altitude that the vertical ascent profile aims for (default 30 km)
 PARAMETER initialStage IS FALSE.				// Whether or not to trigger the initial stage
 PARAMETER maxGs IS 1.5.						// maximum number of G's that the ship should go under
 SET targetAltitude TO processScalarParameter(targetAltitude, errorValue).
@@ -246,7 +246,7 @@ UNTIL mode > 3 {
 		// current orbital velocity is greater than the orbital velocity for a circular orbit at this altitude
 		// periapsis is within 1 km of current altitude (burn is complete)
 		// apoapsis is greater than 10 minutes away AND periapsis is greater than 10 minutes away
-		//		AND altitude is greater than 100,000 meters AND vertical speed is positive
+		//		AND altitude is above the atmosphere (100,000 meters without one) AND vertical speed is positive
 		//		AND periapsis is above ground
 		IF (SHIP:VELOCITY:ORBIT:SQRMAGNITUDE*0.999 > MU/(SHIP:POSITION - SHIP:BODY:POSITION):MAG) {
 			SET endMessage TO "Final orbital velocity met".

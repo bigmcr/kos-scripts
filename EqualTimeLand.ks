@@ -5,8 +5,12 @@ PARAMETER aimTarget IS HASTARGET.
 CLEARSCREEN.
 
 // This landing script uses multiple modes:
-// Mode 1 - Pure surface retrograde for 10 seconds
-// Mode 2 - Vertical Speed Setpoint
+// Mode 0 - Pure surface retrograde for 10 seconds
+// Mode 1 - Hold a vertical speed setpoint by varying pitch
+// Mode 2 - The same, until the surface retrograde pitch is above 20 degrees
+// Mode 3 - Hold a vertical speed with the throttle until close to the landing zone or getting farther from it
+// Mode 4 - Burn surface retrograde until 5% of the initial ground speed remains
+// Mode 5 - Suicide burn to the ground
 
 LOCAL v_i IS GROUNDSPEED.
 LOCAL v_e IS shipInfo["CurrentStage"]["Isp"] * g_0.
@@ -215,7 +219,7 @@ UNTIL mode > 4 {
 			LOCAL v_i_2 IS GROUNDSPEED.
 			LOCAL v_e IS shipInfo["CurrentStage"]["Isp"] * g_0.
 			LOCAL m_i IS SHIP:MASS * 1000.
-			// Assume we are at 50% throttle and pitching over at minPitch degrees.
+			// Assume we are at 50% throttle and pitched at the pitch of surface retrograde.
 			// This calculates the "horizontal m_dot", if there is such a thing.
 			LOCAL m_dot IS 0.5 * COS(velocityPitch) * shipInfo["Maximum"]["mDot"].
 			LOCAL t IS burnTime(m_i, m_dot, v_i_2, v_e).

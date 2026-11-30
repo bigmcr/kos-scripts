@@ -50,7 +50,7 @@ FUNCTION createCommandList {
 		RETURN "RCS - invalid argument".
 		})).
 	rawArgumentCommands:ADD("RCS").
-	// This toggles the permissions for each of the relevant RCS thrusters on the craft.
+	// This sets which RCS thrusters of the current stage are enabled, and which axes they may be used for.
 	// Helpful when you don't want RCS wasted on roll/yaw/pitch
 	possibleCommands:ADD("RCSThrusters", LEXICON("PossibleArgs", 2, "RequiredArgs", 1, "Delegate", {
 		PARAMETER changeTo IS "Enable".

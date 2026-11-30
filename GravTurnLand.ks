@@ -5,7 +5,8 @@ CLEARSCREEN.
 LOCAL mode IS 0.
 // Mode 0 - Maintain Vertical Speed at 0 m/s until horizontal speed is 30% of initial
 // Mode 1 - Maintain Vertical Speed at -50 m/s until horizontal speed is 5% of initial
-// Mode 3 - Suicide Burn until vertical speed is -10 m/s
+// Mode 2 - Wait for the suicide burn (nothing switches to this mode at present)
+// Mode 3 - Suicide Burn until the surface speed is under 10 m/s
 // Mode 4 - Maintain Vertical Speed at setpoint until height above ground is less than 10 meters
 // Mode 5 - Drop to the surface and use RCS to stabilize
 
@@ -26,7 +27,8 @@ WHEN GROUNDSPEED < initialSpeed * 0.30 THEN {
 	SET mode TO 1.
 	SET pitchPID:SETPOINT TO -50.
 
-	// Once total surface velocity is less than 5% of the initial horizontal speed, wait for the suicide burn
+	// Once the horizontal speed is less than 5% of its initial value, start the suicide burn (the wait for its countdown is
+	// commented out)
 	WHEN GROUNDSPEED < initialSpeed * 0.05 THEN {
 		SET mode TO 3.
 
@@ -34,7 +36,7 @@ WHEN GROUNDSPEED < initialSpeed * 0.30 THEN {
 //		WHEN timeToSuicideBurn < 0.1 THEN {
 			SET mode TO 3.
 
-			// once the suicide burn is mostly over (less than 10 m/s of vertical velocity), switch to the constant speed descent
+			// once the suicide burn is mostly over (surface speed under 10 m/s), switch to the constant speed descent
 			WHEN VELOCITY:SURFACE:MAG < 10 THEN {
 				SET mode TO 4.
 				SET T_PID:SETPOINT TO -10.
@@ -157,7 +159,7 @@ UNTIL mode > 5 {
 		SET globalSteer TO -VELOCITY:SURFACE.
 	}
 
-	// Mode 3 - Suicide Burn until vertical speed is -10 m/s
+	// Mode 3 - Suicide Burn until the surface speed is under 10 m/s
 	IF mode = 3 {
 		PRINT "Suicide Burn  " AT (40, 1).
 		PRINT "VSrf = " + ROUND(VELOCITY:SURFACE:MAG, 0) + "   " AT (40, 2).

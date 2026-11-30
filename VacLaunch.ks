@@ -17,7 +17,8 @@ IF finalInclination < 0 SET finalInclination TO ABS(finalInclination).
 LOCAL mode IS 0.
 // Mode 0 - Prelaunch - may add pauses for orbital alignments later
 // Mode 1 - Vertical climb
-// Mode 2 - Burn horizontal only
+// Mode 2 - Pitch over in steps with height above ground
+// Mode 3 - Hold a vertical speed of 0 m/s
 
 LOCAL yawValue IS 0.						// yaw adjustment factor for inclination tuning
 LOCAL PITCH_PID IS PIDLOOP(1, 0.5, 0.1).	// PID loop to control pitch
@@ -107,7 +108,7 @@ UNTIL mode > 3 {
 	// Vertical climb
 	IF mode = 1 {
 		SET globalSteer TO HEADING(0, 90).
-		// If there is no atmosphere on this body, start the grav turn more quickly
+		// Start pitching over once 100 m above the ground
 		IF ALT:RADAR > 100 {
 			SET mode TO 2.
 			// If allowed, set physics warp to the maximum value
@@ -132,7 +133,7 @@ UNTIL mode > 3 {
 		
 		// attempt at calculating the throttle to ensure maxGs acceleration at most
 		// note that maxGs is relative to sea level on THIS BODY, not Earth/Kerbin.
-		// desired throttle = (maxGs + body_g - accel from SRBs)/available accel from variable engines
+		// desired throttle = (maxGs * body_g - accel from SRBs)/available accel from variable engines
 		IF (shipInfo["Maximum"]["Variable"]["Accel"] <> 0) {
 			SET globalThrottle TO ((maxGs*body_g - shipInfo["Current"]["Constant"]["Accel"]) / shipInfo["Maximum"]["Variable"]["Accel"]).
 		} ELSE SET globalThrottle TO 1.
@@ -156,7 +157,7 @@ UNTIL mode > 3 {
 			IF ALT:RADAR > 5000 SET pitchSetpoint TO 20.
 			IF ALT:RADAR > 7500 SET mode TO 3.
 
-			// This needs to be updated every scan to keep the pitch at 0 as the craft moves around the planet
+			// This needs to be updated every scan to hold the heading and pitch as the craft moves around the planet
 			SET globalSteer TO HEADING(modeStartYaw, pitchSetpoint).
 		}
 		
@@ -172,7 +173,7 @@ UNTIL mode > 3 {
 		// current orbital velocity is greater than the orbital velocity for a circular orbit at this altitude
 		// periapsis is within 1 km of current altitude (burn is complete)
 		// apoapsis is greater than 10 minutes away AND periapsis is greater than 10 minutes away
-		//		AND altitude is greater than 100,000 meters AND vertical speed is positive
+		//		AND altitude is above the atmosphere AND vertical speed is positive
 		IF (SHIP:VELOCITY:ORBIT:SQRMAGNITUDE*0.999 > SHIP:BODY:MU/(ALTITUDE + SHIP:BODY:RADIUS)) {
 			SET endMessage TO "Final orbital velocity met".
 			SET mode TO 7.

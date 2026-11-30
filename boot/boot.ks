@@ -452,7 +452,7 @@ FUNCTION installScript {
 // Works out which scripts are in the high and the medium priority tiers: the scripts named in highPriorityScripts and
 // mediumPriorityScripts, and the scripts that they run, and the scripts that those run, and so on. A script that is in
 // both tiers is in the high one. The critical files are not in a tier, because they are installed first anyway. The
-// source of each script is read (see scriptsCalledBy), which needs the archive.
+// source of each script is read from the archive, or without it from a .ks copy on the local drive (see scriptsCalledBy).
 // Returns the following:
 //			a lexicon of script name to its tier, 1 (high) or 2 (medium). Scripts that are not in it are in the low tier.
 FUNCTION priorityTiers {

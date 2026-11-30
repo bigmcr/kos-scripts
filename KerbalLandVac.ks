@@ -5,8 +5,8 @@ CLEARSCREEN.
 // This landing script uses multiple modes:
 // Mode 1 - Burn surface retrograde until velocity angle below horizon is 45 degrees
 // Mode 2 - Maintain Vertical Speed at setpoint until height above ground is less than 1000 meters
-// Mode 3 - Hover at 10 m/s horizontal speed in the downslope direction until slope is less than 7.5 degrees
-// Mode 4 - Maintain Vertical Speed at setpoint until height above ground is less than 5 meters
+// Mode 3 - Hover at 5 m/s horizontal speed in the downslope direction until slope is less than 5.0 degrees (or under 50 m)
+// Mode 4 - Maintain Vertical Speed at setpoint until height above ground is less than 2 meters
 // Mode 5 - Vertical Drop to the ground
 
 SET KUNIVERSE:TIMEWARP:MODE TO "PHYSICS".
@@ -193,7 +193,8 @@ UNTIL mode > 5 {
 		ELSE SET globalSteer TO HEADING (yaw_for(-VELOCITY:SURFACE), MAX(70, velocityPitch)).
 	}
 	// Mode 3 - Maintain height above ground with 5 m/s horizontal speed in the direction of downslope until slope is less than 5.0 degrees
-	// Note that the steering is limited to a pitch of 85 degrees at minimum. This limits the remaining horizontal velocity
+	// or the height is under 50 m. The pitch PID may tilt the ship up to 15 degrees from vertical; while the velocity is more than
+	// 30 degrees off the downslope direction the pitch is held at minPitch (85 degrees).
 	IF mode = 3 {
 		PRINT "VSpeed SP = " + ROUND(T_PID:SETPOINT, 2) + "    " AT (40, 1).
 		PRINT "Slope = " + ROUND(slopeInfo["slope"], 2) + " deg" AT (40, 2).
@@ -222,7 +223,7 @@ UNTIL mode > 5 {
 		IF (aboveGround < 50 OR slopeInfo["slope"] < 5.0) advanceMode().
 	}
 	// Mode 4 - Maintain Vertical Speed at setpoint until height above ground is less than 2 meters
-	// Note that the steering is limited in pitch based on height above ground. This cancels the last horizontal velocity
+	// Note that the steering is limited to a pitch of at least minPitch (85 degrees). This cancels the last horizontal velocity
 	IF mode = 4 {
 		PRINT "AGL = " + ROUND(aboveGround) + "        " AT (40, 1).
 		PRINT "Slope = " + ROUND(slopeInfo["slope"],2) + "     " AT (40, 2).

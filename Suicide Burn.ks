@@ -10,7 +10,7 @@ IF useVelocity SET margin TO 1.
 // List of constants to apply to a polynomial to correct the burn distance.
 // Empirically derived based on testing on the Moon, in RSS.
 // Might well need changes based on planet's local g value.
-// For f(x) = ax^2+bx+b,                        c,           b,           a
+// For f(x) = ax^2+bx+c,                        c,           b,           a
 LOCAL burnDistanceCorrections IS LIST(-23.9625505, 1.033597489, 8.32543E-07).
 
 LOCAL T_PID_Spd IS PIDLOOP(0.1, 0.3, 0.1, 0, 1).			// PID loop to control trottle during vertical descent phase
@@ -110,7 +110,7 @@ UNTIL mode > 3 {
 
 	IF recordedData["Apoapsis"] < APOAPSIS SET recordedData["Apoapsis"] TO APOAPSIS.
 
-	// coast to close to ignition time. (within 1 second at current velocity)
+	// coast to close to ignition time. (within 10 seconds of real time at current velocity)
 	IF mode = 0 {
 		SET globalSteer TO -VELOCITY:SURFACE.
 		IF VERTICALSPEED < 0 AND KUNIVERSE:TIMEWARP:ISSETTLED AND KUNIVERSE:TIMEWARP:RATE <> 0 AND RTTimeToBurn < 10 SET KUNIVERSE:TIMEWARP:WARP TO KUNIVERSE:TIMEWARP:WARP - 1.

@@ -1,7 +1,7 @@
 @LAZYGLOBAL OFF.
 
 // ============================================================================
-// porkchopplot.ks - writes a porkchop plot CSV (0:porkchopPlot.csv) for transfers to a
+// porkchopplot.ks - writes a porkchop plot CSV (0:porkchop <source>-<destination>.csv) for transfers to a
 // destination: a fine search over one or more departure windows. It is a planning tool, so its
 // parameters are not those of transferCalc.ks (which picks the cheapest transfer in a window and makes
 // the node). The plot prices the bare transfer: between bodies, a point-mass departure
@@ -21,7 +21,7 @@
 //                      in the same SOI a synodic period or four ship orbits, whichever is shorter)
 //   samplesPerWindow - departure times sampled in each window. -1 (the default) chooses:
 //                      between bodies 24 per period of the quicker body in the window (40 to 120), 24 per ship orbit in the same SOI
-//   tofSamples       - flight times sampled (1 to 4 times the Hohmann time). -1 (the default) chooses:
+//   tofSamples       - flight times sampled (0.5 to 4 times the Hohmann time). -1 (the default) chooses:
 //                      41 between bodies, 31 in the same SOI
 //   captureAltitude  - m above the destination's surface to capture into a circular orbit, for a
 //                      destination body in the same SOI. -1 (the default) chooses the destination vessel's
@@ -116,7 +116,7 @@ IF errorCode = "None" {
 	IF toOrbitable:ISTYPE("Body") {
 		IF captureAltitude < 0 {
 			IF captureOrbitable:ISTYPE("Vessel") OR captureOrbitable:ISTYPE("Body") {
-				// A vessel at the destination moon: its own orbit size (semi-major axis, or distance if not closed).
+				// The destination vessel's or moon's orbit size (semi-major axis, or distance if not closed).
 				SET captureAltitude TO orbitSizeRadius(captureOrbitable, toOrbitable) - toOrbitable:RADIUS.
 			} ELSE {
 				// The default: 15 km up with no atmosphere, 5 km above the top of one.

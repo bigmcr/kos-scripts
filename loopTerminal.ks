@@ -843,7 +843,7 @@ FUNCTION scriptsSignature {
 	       "|" + CORE:VOLUME:FREESPACE.
 }
 // ---- Universe and Info modes ------------------------------------------------------------------------
-// Information about the universe and rocket part types that kOS has loaded.
+// Information about the universe: for now only whether the solar system is stock sized (see isStock).
 FUNCTION universeCells {
 	LOCAL cells IS LIST().
 	addScreenRow(cells, "Stock: " + isStock()).

@@ -56,7 +56,7 @@ IF NOT facePrograde {
 	SET globalSteer TO -SHIP:VELOCITY:SURFACE.
 } ELSE {
 	PRINT "Locking steering to surface prograde".
-	// for the first part, set steering to surface retrograde
+	// for the first part, set steering to surface prograde
 	SET globalSteer TO SHIP:VELOCITY:SURFACE.
 }
 
@@ -70,7 +70,7 @@ IF NOT hardReentry {
 	GLOBAL rollVelocity TO SHIP:ANGULARVEL * SHIP:FACING:VECTOR.
 	SET rollVelocityPID:SETPOINT TO 0.
 
-	// set the first three action groups to substitute for the first PID
+	// (no action group controls here, unlike LiftingReentry)
 
 	CLEARSCREEN.
 

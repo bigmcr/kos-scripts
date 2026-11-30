@@ -19,10 +19,12 @@
 // Why: Exec aims the thrust at the remaining delta V of the node, and ND:DELTAV is a velocity difference at
 // the node time, so it cannot see the position the ship covers during a long burn. Flight logs of plane
 // changes and ejections left the real orbit 1 to 20 km from the predicted one. A simulation of the burn in
-// two body gravity reproduced those offsets to a few percent, and a two parameter fit of it cancelled them:
+// two body gravity reproduced those offsets to a few percent, and a two parameter fit of it (shift and tilt) cancelled
+// them. The fit now has a third parameter, a second tilt:
 //   shift - the burn starts this many seconds LATER than the delta V centered ignition time (s).
 //   tilt  - the thrust is tilted from the remaining delta V direction toward the local vertical (radians,
 //           in the plane of that direction and the vertical).
+//   tilt2 - the thrust is also tilted sideways, out of that plane (radians).
 // The shift is roughly 9E-6 * dV * burn time for the burns that were flown (about 7 s for a 3000 m/s,
 // 250 s burn), the tilt is a fraction of a degree to about one degree.
 //
@@ -150,6 +152,7 @@ FUNCTION burnGravity {
 //								  flowRate and startMass only matter for the first stage's numbers in the result, and "throttleable" and
 //								  "minThrottle" come from each stage.
 //				"taperTime", "finishDv", "energyCutoff", "energyPhaseDv", "tickTime", "step" - the burn control
+//				"abort"         - a delegate that returns TRUE to stop the solver, such as abortKeyPressed@ (default: never)
 //				constants, which default to those of Exec. The default "step" (the longest step of the simulation, s) is 2 s,
 //				or for a burn longer than 2000 s the burn time / 1000, so that the simulation (limited to 1500 steps) can
 //				finish it, but never more than a fiftieth of the time scale of the orbit at the node, sqrt(r^3 / mu) (7.5 s at 780 km
@@ -707,7 +710,8 @@ FUNCTION solveLinearSystem {
 // Finds the parameters that make the residual of a model small. It is a damped Gauss-Newton (Levenberg-Marquardt) fit: each iteration
 // measures how every residual number changes with each parameter (one simulation per parameter), solves for the move, and tries it
 // (1 simulation). A move that makes the miss worse is not taken; the damping is raised and the move recalculated (1 simulation
-// per try). It has converged when every parameter's move is smaller than its entry of smallMoves, or the miss is below costTolerance.
+// per try). It has converged when every parameter's move is smaller than its entry of smallMoves, when the miss squared is below
+// costTolerance, or when the damping has grown so large that no better move is likely.
 // If it has not converged after the planned iterations and it is still earlier than extendUntil, it carries on for up to as many
 // iterations again, checking before each one. Whatever happens, it returns the best parameters found.
 // Passed the following
@@ -845,7 +849,7 @@ FUNCTION fitTrajectory {
 
 // Finds the ignition shift and the two tilts that put the simulated node burn on the predicted orbit (fitTrajectory on the node burn
 // model). It starts from the shift that the flown burns suggest and no tilt. It has converged when a move is smaller than 0.05 s
-// and 0.03 degrees, or the miss is below costTolerance.
+// and 0.03 degrees, or the miss squared is below costTolerance.
 // If it has not converged after the planned iterations and there are still spareTime seconds before the ignition, it carries on
 // for up to as many iterations again, checking before each one. Whatever happens, it returns the best parameters found.
 // Passed the following
@@ -854,8 +858,8 @@ FUNCTION fitTrajectory {
 //			iterations (scalar, the planned number of iterations)
 //			spareTime (scalar, s, that must be left before the ignition for the extra iterations)
 //			costTolerance (scalar, the miss squared (m^2) below which the fit is good enough)
-// Returns a lexicon of "shift" (s), "tilt" and "tilt2" (rad), "miss" (m, the position error left plus 1000 times the velocity
-//		error), "startMiss" (m, with the starting guess), "converged" (boolean), "iterations" (the number done), "extended"
+// Returns a lexicon of "shift" (s), "tilt" and "tilt2" (rad), "miss" (m, the square root of the sum of the squares of the position
+//		error left (m) and 1000 times the velocity error (m/s)), "startMiss" (m, with the starting guess), "converged" (boolean), "iterations" (the number done), "extended"
 //		(boolean, whether it went past the planned iterations), "evaluations" (simulations), "seconds" (real time that it took)
 //		and "burn" (the simulated burn with those parameters, see simulateBurn)
 FUNCTION solveBurnCorrection {
@@ -893,7 +897,7 @@ FUNCTION solveBurnCorrection {
 //			smallestStepRatio - Ratio of smallest step size to initial step size
 //        (negative power of 2). Defaults to 15, so the smallest step size
 //        would be initialStepSize / (2^15).
-//			cyclicalPeriod - period of cyclical repition in the input of the delegate.
+//			cyclicalPeriod - period of cyclical repetition in the input of the delegate.
 //        -1 is a special case that indicates input is not cyclical.
 //        Defaults to -1.
 //			cyclicalPeriodCutoff - value below which cyclicalPeriod should be added to the current guess.
@@ -908,8 +912,8 @@ FUNCTION solveBurnCorrection {
 //				"finalGuess" - scalar - value of the final guess
 //				"deltaValue" - scalar - how much the delegate changed
 // A few notes about the delegate:
-//    It is assumed that the delegate recieves a single scalar input and returns a single scalar.
-//    This function is a minimization function; if you want it to maximimze instead, make the delegate return a negative.
+//    It is assumed that the delegate receives a single scalar input and returns a single scalar.
+//    This function is a minimization function; if you want it to maximize instead, make the delegate return a negative.
 FUNCTION hillClimb {
 	PARAMETER delegate.
 	PARAMETER initialGuess.
@@ -1388,7 +1392,7 @@ FUNCTION goldenSectionMinimum {
 
 // Newton refinement of a minimum in two variables, to finish a hill climb. Each step prices a 3x3 patch
 // around the current point (8 new points), fits slope and curvature, and moves to the bottom of the fitted
-// bowl (capped at two patch widths) if that beats every point priced; otherwise to the best patch point.
+// bowl (capped at two patch half-widths) if that beats every point priced; otherwise to the best patch point.
 // Each later step halves the patch.
 //   costDelegate - f(guess1, guess2) -> value, to be minimized
 //   startGuess1/2, startValue - the point to refine and its value
@@ -1479,8 +1483,8 @@ FUNCTION newtonRefine2D {
 // Root finders and equation solvers (moved from library.ks)
 // ============================================================================
 
-// Using the Secant method, iterate until the function returns the chosen value
-//   within tolerance, or the maximum iteration number is reached.
+// Using the Secant method, iterate until the function returns zero within
+//   tolerance, or after 10 iterations.
 FUNCTION findZeroSecant {
   PARAMETER delegate.
   PARAMETER X1.
@@ -1658,8 +1662,8 @@ FUNCTION findZeroBrent {
 // Given the three values A, B and C, return the solutions to the quadratic Ax^2 + Bx + C = 0
 // Returns a LEXICON with up to three entries.
 //    Roots will be the number of solutions, scalar with value 0, 1 or 2.
-//    Positive will be the positive solution, if it exists (or the only solution, if there is only one)
-//		Negative will be the negative solution, if it exists.
+//    Positive will be the solution with the plus sign before the square root (or the only solution, if there is only one).
+//		Negative will be the solution with the minus sign, if there are two. Neither name says what sign the solution has.
 FUNCTION solveQuadratic {
 	PARAMETER A.
 	PARAMETER B.
@@ -1847,7 +1851,7 @@ FUNCTION emptyOrbitSnapshot {
 //			snapshot (lexicon, from nodeOrbitSnapshot)
 //			ignitionLead (scalar, s, how long before the node the burn starts)
 //			planned burn time (scalar, s)
-//			largest state error (scalar, see "StateError" of nodeOrbitSnapshot; the default is a thousand times what a right state gives)
+//			largest state error (scalar, see "StateError" of nodeOrbitSnapshot; the default is a hundred times what a right state gives)
 //			margin (scalar, s, kept between the burn and the sphere of influence change on each side)
 // Returns "None" if the solver can run, otherwise the reason that it cannot (string)
 FUNCTION burnSnapshotError {
@@ -1873,7 +1877,7 @@ FUNCTION burnSnapshotError {
 //   - the simulated burn ended on the remaining delta V or on the orbit energy, not on the step limit, the propellant or an abort,
 //   - the miss is under the larger of maxMiss and a thousandth of the node's distance from the body, and it is under 0.3 of the miss at the
 //     start (the fit has improved on the guess) unless it is under 300 m (a short burn starts with a small miss that cannot improve by much:
-//     a flown one went from 229 m to 172 m, and the 100 m that this was refused that result, which was the better of the two),
+//     a flown one went from 229 m to 172 m, and when this limit was 100 m that result was refused, though it was the better of the two),
 //   - the shift is under maxShiftFraction of the planned burn time, both tilts are under maxTilt (rad), and none of them is huge,
 //   - the simulated burn time is within burnTimeTolerance (a fraction) plus 5 s of the planned burn time.
 // Flown burns had misses of 16 to 197 m (3000 to 5400 m at the guess), shifts of 1 to 7 s in 130 to 220 s burns (0.7 to 3 percent) and
@@ -1996,7 +2000,8 @@ FUNCTION nodeOrbitCheckLines {
 // Outputs:
 //   Lexicon with "slope" (Scalar) and "intercept" (Scalar) of the
 //   least-squares line pos = slope*t + intercept. Both 0 if samples has
-//   fewer than 2 elements or all "t" values are identical.
+//   fewer than 2 elements. If all "t" values are identical, the slope is 0
+//   and the intercept is the average "pos".
 // Side Effects:
 //   None.
 FUNCTION linearRegression {

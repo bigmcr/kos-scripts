@@ -24,7 +24,7 @@ LOCAL controlTime IS 1.					// s, near the end the throttle is the one that canc
 LOCAL stopSpeed IS 0.2.					// m/s, the burn is over below this relative speed
 LOCAL deadband IS 0.05.					// m/s, smaller speeds are ignored
 LOCAL approachInterval IS 3.			// s between searches for the closest approach, which is slow
-LOCAL warpLead IS MAX(90, ullage).		// s, the first warp stops this long before the burn (or ullage) starts
+LOCAL warpLead IS MAX(90, ullage).		// s, the first warp stops this long before the ignition (the ullage, if any, starts within this time)
 LOCAL refuseSlack IS 1.05.			// ratio, how far past what is possible a burn can be planned before it is refused
 LOCAL maxScanTime IS 1000000.			// s, how far ahead the closest approach is searched for on an orbit that does not repeat (a hyperbolic one)
 LOCAL stagePause IS 2.				// s, how long the ship coasts while a spent stage is dropped and the next one starts
@@ -354,7 +354,7 @@ IF (mode <> "Done") {
 			// zero, so the burn ends at the standoff from the target.
 			SET distanceToStop TO MAX(targetDistance - standoff, 0).
 
-			// the burn: how far it takes. Once the engines are lit it is planned again on each pass, from what is left of the speed and of the stages.
+			// the burn: how long it takes and how far the ship travels in it. Once the engines are lit it is planned again on each pass, from what is left of the speed and of the stages.
 			IF mode = "Burning" SET plan TO brakePlan(targetSpeed, COS(tilt)).
 			SET burnDuration TO plan["Time"].
 			SET brakeDist TO plan["Distance"].

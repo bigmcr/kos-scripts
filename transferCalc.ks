@@ -8,7 +8,7 @@
 //   - a destination that orbits the ship's body: a SAME-SOI transfer from the ship (case 3)
 //   - a destination that orbits that body's parent: a transfer from the ship's body (cases 1, 2 and 4)
 //   - a VESSEL at a moon of the ship's body or of its parent: to that moon, capturing at the vessel's orbit size
-//   - a MOON of another planet: to that planet, capturing at the moon's orbit size
+//   - a MOON of another planet (or of a moon of the ship's body): to the moon's planet, capturing at the moon's orbit size
 //   - anything else is an error
 //
 //   Case 1 (on the ground): a circular parking orbit is designed for the winning transfer and its

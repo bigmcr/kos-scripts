@@ -3,8 +3,8 @@
 CLEARSCREEN.
 
 // This landing script uses multiple modes:
-// Mode 1 - Pure surface retrograde for 10 seconds
-// Mode 2 - Vertical Speed Setpoint
+// Mode 0 - Cancel the horizontal speed with the throttle, pitching to control the vertical speed, until it is under 1 m/s
+// Mode 1 - Suicide burn to the ground (SuicideBurnRK4)
 
 LOCAL pitchValue IS 0.
 LOCAL headingValue IS 90.
@@ -55,14 +55,14 @@ LOCAL hPositionPredicted IS hPositionInitial + hSpeedInitial * timeElapsed + 0.5
 // PID loop to control trottle during horizontal speed cancellation phase
 // Input is measured horizontal acceleration (m/s^2)
 // Setpoint is initial max horizontal acceleration plus a velocity-based trim (m/s^2)
-// Output is a trim on the throttle controls (plus or minus 0.2, no units)
+// Output is a trim on the throttle controls (plus or minus 0.1, no units)
 // PIDLOOP(Kp, Ki, Kd, min output, max output, epsilon)
 LOCAL T_PID_Accel IS PIDLOOP(0.025, 0.05, 0.0025, -0.1, 0.1, 0.001).
 
 // PID loop to control horizontal acceleration horizontal speed cancellation phase
 // Input is measured horizontal velocity
 // Setpoint is calculated horizontal velocity (m/s)
-// Output is desired trim on horizontal acceleration (-1 to 1 m/s^2)
+// Output is desired trim on horizontal acceleration (-0.5 to 0.5 m/s^2)
 // PIDLOOP(Kp, Ki, Kd, min output, max output, epsilon)
 LOCAL T_PID_Vel IS PIDLOOP(0.02, 0.0005, 0.02, -0.5, 0.5, 0.05).
 //LOCAL T_PID_Vel IS PIDLOOP(0.001, 0.005, 0.0, -1.0, 1.0, 1.0).

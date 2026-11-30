@@ -17,7 +17,7 @@
 // in the shadow together, and only the length of the burns matters), and the limits of the schedule.
 //
 // The plan is also saved on the ship's own drive (1:multiPassBurn.json: the target's time, position and velocity, the settings, and the
-// passes). That is what a replan reads, and there is no flag for it: the script replans when there is a valid saved plan (the file reads,
+// passes). That is what a replan reads, and there is no flag to ask for one: unless full search is TRUE, the script replans when there is a valid saved plan (the file reads,
 // is for this ship and body, its final burn is still ahead) that goes with the flight plan (no nodes at all, or the last node is at the
 // time of the plan's last pass). Otherwise it plans from the last node, with the full search. A replan takes the target from the file,
 // works out from the ship's real orbit what is left to burn (so the error of the pass that was flown is absorbed), and only
@@ -27,10 +27,10 @@
 //
 // Passed the following (all optional)
 //			earliest start (s from now for the first burn, default 120)
-//			longest span (s from the first burn to the last. 0, the default, is 128 periods of a circular orbit at the node's distance
-//				from the body (worked out from the body's MU), or 6 periods of the ship's own orbit if that is longer)
 //			number of passes (0 = choose, the default: this is an input only. The search finds the number itself, starting at the fewest that
 //				the largest safe piece allows, and the plans that it lists say how many passes each has)
+//			longest span (s from the first burn to the last. 0, the default, is 128 periods of a circular orbit at the node's distance
+//				from the body (worked out from the body's MU), or 6 periods of the ship's own orbit if that is longer)
 //			choice (which of the listed plans to use, default 1)
 //			list only (TRUE shows the plans and changes nothing, default FALSE)
 //			lowest allowed altitude (m, default: 2 km above the atmosphere, or 5 km if there is none; on a replan, the saved one)

@@ -10,8 +10,8 @@
 // For 3D work with vectors (Fore/Top/Starboard, say), vectorToList() and listToVector() convert at the edges, and the adapter
 // functions at the end of this file wrap a delegate that reads or applies vectors so that it reads or applies lists.
 //
-// Moved here from docking.ks (formerly PIDAutotune.ks). The only dependency on another file is timeToString() from library.ks, used
-// in one warning message. The autotune and cascade loops have no display or logging of their own: the caller passes an onTick
+// Moved here from docking.ks (formerly PIDAutotune.ks). It depends on timeToString() from library.ks, used in one warning message,
+// and linearRegression() from librarySolvers.ks. The autotune and cascade loops have no display or logging of their own: the caller passes an onTick
 // delegate (called once per loop iteration with the current stage label, for printing and logging) and an onMessage delegate
 // (called with warning and error text). Both are optional; the defaults do nothing and PRINT, respectively.
 // ============================================================================
@@ -889,7 +889,8 @@ FUNCTION PIDRelayAutotune {
 // Inputs:
 //   axes, getValues, applyOutputs, setpoints, relayAmplitudes, stageLabel, hysteresis, settleCycles, measureCycles, maxDuration - see
 //        PIDRelayAutotune(); setpoints is ignored if setpointIsRelative is TRUE.
-//   maxAttempts (Scalar, integer, default 3) - number of times to retry the whole test if any axis comes back with a zero Ku or Kp.
+//   maxAttempts (Scalar, integer, default 3) - the most times the whole test is run; it is run again while any axis comes back with a
+//        zero Ku or Kp.
 //   setpointIsRelative (Boolean, default FALSE) - if TRUE, the setpoints for each attempt are re-read from getValues() (the
 //        current process values) instead of using setpoints.
 //   onTick - see PIDRelayAutotune().
@@ -928,7 +929,8 @@ FUNCTION PIDRelayAutotuneRetry {
 
 // PIDIntegratingStepTest
 // Inputs:
-//   axes (LIST of axes) - the axes to tune; each one's "tune" and gains are overwritten with the computed lambda tuning.
+//   axes (LIST of axes) - the axes to tune; each one's gains are overwritten with the computed lambda tuning, and its "tune" is
+//        cleared (this test does not measure Ku or Pu).
 //   getValues (Delegate, () -> LIST) - reads the current process value (position) of each axis.
 //   innerActuator (Delegate, (LIST setpoints) -> None) - commands the inner loop's setpoint, one element per axis.
 //   stepAmplitudes (LIST of Scalar, non-zero) - velocity-setpoint step commanded on each axis during the hold, m/s.
@@ -1055,8 +1057,8 @@ FUNCTION PIDIntegratingStepTest {
 // Inputs:
 //   axes, getValues, innerActuator, stepAmplitudes, stageLabel, preSettleDuration, holdDuration, regressionFraction, lambdaFactor,
 //        lambdaMin - see PIDIntegratingStepTest().
-//   maxAttempts (Scalar, integer, default 3) - number of times to retry the whole test if any axis comes back with a zero
-//        KpProcess or Kp.
+//   maxAttempts (Scalar, integer, default 3) - the most times the whole test is run; it is run again while any axis comes back with a
+//        zero KpProcess or Kp.
 //   useCustomLambda, customAPD, customMLD, onTick - see PIDIntegratingStepTest().
 //   onMessage (Delegate, (String) -> None, default PIDPrintMessage) - receives the retry warnings and the final error.
 // Outputs:

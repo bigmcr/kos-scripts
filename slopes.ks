@@ -81,8 +81,8 @@ FUNCTION calculateFakeTerrain {
 	RETURN 100*((X/100)^3+(Y/100)^5).
 }
 
-// Return the vector pointing in the direction of downslope
-// Returns a Lexicon of several items related to the geometry of the ground below the ship.
+// A test version of findDownSlopeInfo that uses the made up terrain of calculateFakeTerrain instead of the real ground.
+// Returns a Lexicon of several items related to the geometry of that terrain.
 //     LEXICON[heading] - scalar - compass heading of downhill, in degrees
 //     LEXICON[slope] - scalar - slope of the ground, in degrees
 //     LEXICON[vector] - Vector - direction of downhill in a vector with length of 1 meter.

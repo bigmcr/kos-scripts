@@ -1,6 +1,6 @@
 @LAZYGLOBAL OFF.
 // First off, define several parameters that are used by multiple files.
-// All of these are default parameters; they can be overriden by any vehicle-specific script file
+// All of these are default parameters; they can be overridden by any vehicle-specific script file
 GLOBAL physicsWarpPerm TO 2.					// If non-zero, allow physics warping up to the specified level when reasonable
 GLOBAL maxAOA TO 5.								// Maximum angle of attack. Used as the limits of the pitch PID while in atmosphere
 GLOBAL debug IS TRUE.							// If TRUE, multiple functions will display or log extra info
@@ -476,8 +476,9 @@ FUNCTION updateStoppingTime {
 //		Thrust - scalar - Total thrust of all engines in this stage, in Newtons
 //		mDot - scalar - Total fuel flow of all engines in this stage, in kg/s
 //		Resources - Lexicon - the masses of resources in the FuelParts of this stage
-//		Fuels - List - list of names of fuels used by engines in this stage
-//		fuelsRCS - List - list of names of fuels used by RCS engines in this stage
+//		Fuels - Lexicon - for each type of engine among the Engines (its CONFIG), a lexicon of the fuels that it uses to a lexicon of
+//				"Ratio" (share of the mass flow), "Mass" and "MassUnused" (kg)
+//		FuelsRCS - Lexicon - the same for the RCS thrusters of this stage (by their TITLE)
 //		fuelMass - scalar - the mass of all resources in the list of fuels that are in the appropriate ratio, in kg
 //		fuelMassUnused - scalar - the mass of all resources in the list of fuels that are not in the appropriate ratio, in kg
 //		fuelRCSMass - scalar - the mass of all resources in the list of fuels for RCS that are in the appropriate ratio, in kg
@@ -488,6 +489,9 @@ FUNCTION updateStoppingTime {
 //		CurrentMass - scalar - mass of all previous and current stages, in kg
 //		DeltaV - scalar - calculated delta v for the whole ship given the Isp, mass and resources for this stage
 //		DeltaVPrev - scalar - calculated delta v for the whole ship in stages prior to this one.
+//		IspRCS - scalar - Isp of the RCS of this stage, s
+//		DeltaVRCS - scalar - delta v that the RCS could give with the RCS propellant of this stage, m/s
+//		Number - scalar - the number of this stage, the n of "Stage n"
 // Calls a different function to calculate several items about the current stage
 FUNCTION updateShipInfo {
 	SET shipInfo TO LEXICON().
@@ -547,9 +551,9 @@ FUNCTION updateShipInfo {
 
 		stageInfo:ADD("RCS",LIST()).
 		FOR eachPart IN stageInfo["FuelParts"] { IF eachPart:TYPENAME = "RCS" stageInfo["RCS"]:ADD(eachPart).}
-		// If there are no engines in this stage, use the engines from the previous stage
+		// If there is no RCS in this stage, use the RCS from the previous stage
 		IF (stageInfo["RCS"]:LENGTH = 0) SET stageInfo["RCS"] TO RCSListOld.
-		// If there are engines in this stage, replace the list of engines from the previous stage
+		// If there is RCS in this stage, replace the list of RCS from the previous stage
 		ELSE {SET RCSListOld TO stageInfo["RCS"].}
 
 		// Add the Fuels list to the lexicon, but it will be filled out once the engine list has been finalized
@@ -623,7 +627,7 @@ FUNCTION updateShipInfo {
 
 	SET shipInfo["CurrentStage"] TO shipInfo["Stage " + (shipInfo["NumberOfStages"] - 1)].
 
-	// for each of the stages, determine the parts, engines and sensors
+	// for each of the stages, fill in the values that come from its engines and RCS
 	FOR stageNumber IN RANGE(0, shipInfo["NumberOfStages"]) {
 		SET engineStat TO engineStats(shipInfo["Stage " + stageNumber]["Engines"]).
 		SET shipInfo["Stage " + stageNumber]["Isp"] TO engineStat["Isp"].
@@ -969,7 +973,8 @@ FUNCTION rebalanceFuelMassPerRatio {
 
 // Update Ship Information Resources
 // Function designed to update the current values of the "Resources" lexicon within shipInfo.
-// Will also update fuelMass, fuelMassUnused, fuelRCSMass, fuelRCSMassUnused, resourceMass, previousMass, currentMass and DeltaV.
+// Will also update PropellantMass, fuelMass, fuelMassUnused, fuelRCSMass, fuelRCSMassUnused, resourceMass, previousMass, currentMass,
+// DeltaV and DeltaVRCS.
 FUNCTION updateShipInfoResources {
 	PARAMETER createlogFileName IS FALSE.
 	PARAMETER loggedResources IS LIST("Electricity","Oxygen","Food","Water").
@@ -1317,11 +1322,17 @@ FUNCTION clearManeuverNodes {
 	}
 }
 
-// Return the vector pointing in the direction of upslope
-// Returns a Lexicon of several items related to the geometry of the ground below the ship.
+// Find the direction of upslope on the ground at a point near the ship.
+// Passed the following
+//			north offset and east offset of the point from the ship (scalars, m, default 0)
+//			distance (scalar, m, default 0.5), how far north and east of the point the ground is also sampled
+// Returns a Lexicon of several items related to the geometry of the ground there.
 //     LEXICON[heading] - scalar - compass heading of uphill, in degrees
 //     LEXICON[slope] - scalar - slope of the ground, in degrees
 //     LEXICON[vector] - Vector - direction of uphill in a vector with length of 1 meter.
+//     LEXICON[vectorFlat] - Vector - the same direction laid level (the part along UP removed), length 1
+//     LEXICON[terrainHeight] - scalar - terrain height at the point, m
+//     LEXICON[heightNorth] and LEXICON[heightEast] - scalars - how much higher the samples to the north and east are, m
 // Like all directional functions, north is taken as the Y axis and east is the X axis
 FUNCTION findUpSlopeInfo {
 	PARAMETER northOffset IS 0.0.
@@ -1342,11 +1353,13 @@ FUNCTION findUpSlopeInfo {
 	RETURN returnMe.
 }
 
-// Return the vector pointing in the direction of downslope
-// Returns a Lexicon of several items related to the geometry of the ground below the ship.
-//     LEXICON[heading] - scalar - compass heading of downhill, in degrees
+// Find the direction of downslope on the ground at a point near the ship. The parameters are those of findUpSlopeInfo.
+// Returns a Lexicon of several items related to the geometry of the ground there.
+//     LEXICON[heading] - scalar - compass heading of downhill, in degrees (uphill + 180, so it can be above 360)
 //     LEXICON[slope] - scalar - slope of the ground, in degrees
 //     LEXICON[vector] - Vector - direction of downhill in a vector with length of 1 meter.
+//     LEXICON[vectorFlat], LEXICON[terrainHeight], LEXICON[heightNorth] and LEXICON[heightEast] - as in findUpSlopeInfo
+//				(vectorFlat points downhill)
 FUNCTION findDownSlopeInfo {
 	PARAMETER northOffset IS 0.0.
 	PARAMETER eastOffset IS 0.0.
@@ -1875,7 +1888,7 @@ FUNCTION engineStatsRCS {
 }
 
 // East For
-// This function recieves a vessel and returns a vector pointing east from that vessel.
+// This function receives a vessel and returns a vector pointing east from that vessel.
 // Passed the following
 //			ves (vessel)
 // Returns the following:
@@ -1886,8 +1899,8 @@ FUNCTION east_for {
 }
 
 // Yaw For
-// This function recieves a vessel, vector or direction and returns the yaw (compass heading) that the input is pointing toward
-// If the input is a vector, or direction, calculate the yaw based on SHIP. If passed a VESSEL, calcualte it based on the passed VESSEL.
+// This function receives a vessel, vector or direction and returns the yaw (compass heading) that the input is pointing toward
+// If the input is a vector, or direction, calculate the yaw based on SHIP. If passed a VESSEL, calculate it based on the passed VESSEL.
 // Passed the following
 //			input (vessel, vector or direction)
 // Returns the following:
@@ -1912,8 +1925,8 @@ FUNCTION yaw_for {
 }
 
 // Pitch For
-// This function recieves a vessel, vector or direction and returns the pitch (degrees above horizon) that the input is pointing toward
-// If the input is a vector, or direction, calculate the yaw based on SHIP. If passed a VESSEL, calcualte it based on the passed VESSEL.
+// This function receives a vessel, vector or direction and returns the pitch (degrees above horizon) that the input is pointing toward
+// If the input is a vector, or direction, calculate the pitch based on SHIP. If passed a VESSEL, calculate it based on the passed VESSEL.
 // Passed the following
 //			input (vessel, vector or direction)
 // Returns the following:
@@ -1930,7 +1943,7 @@ FUNCTION pitch_for {
 }
 
 // Roll For
-// This function recieves a vessel and returns the roll of the vessel
+// This function receives a vessel and returns the roll of the vessel
 // Passed the following
 //			vessel to be looked at (vessel)
 // Returns the following:
@@ -2033,6 +2046,7 @@ FUNCTION ROUNDV {
 // It is intended to be used temporarily as part of programming to determine what available actions are.
 // Passed the following
 //			name of the log file (string)
+//			once per part title (boolean, default FALSE, TRUE to log only the first part of each title)
 // Returns the following:
 //			nothing
 FUNCTION logAllActions
@@ -2060,8 +2074,8 @@ FUNCTION logAllActions
 }
 
 // Log All Parts
-// This function logs the more usefull attributes of all parts to the specified log file.
-// It is intended to be used temporarily as part of programming to determine what available actions are.
+// This function logs the more useful attributes of the parts to the specified log file, one part of each title.
+// It is intended to be used temporarily as part of programming to see what the parts are.
 // Passed the following
 //			name of the log file (string)
 // Returns the following:
@@ -2154,8 +2168,8 @@ FUNCTION deactivateOmniAntennae
 }
 
 // Activate All Dish Antennae
-// Activate all dish antennae on the ship
-// Note that this function ignores all targetable antennae
+// Activate all dish (targetable) antennae on the ship
+// Note that this function only acts on RemoteTech dishes, and ignores all other antennae
 // Passed the following
 //			nothing
 // Returns the following:
@@ -2181,8 +2195,8 @@ FUNCTION activateDishAntennae
 }
 
 // Deactivate All Dish Antennae
-// Deactivate all dish antennae on the ship
-// Note that this function ignores all targetable antennae
+// Deactivate all dish (targetable) antennae on the ship
+// Note that this function only acts on RemoteTech dishes, and ignores all other antennae
 // Passed the following
 //			nothing
 // Returns the following:
@@ -2295,10 +2309,9 @@ FUNCTION engineInfo {
 }
 
 // Height Above Ground
-// Determines the current height above ground, taking into account the parts in the current stage
+// Determines the current height above ground of the lowest point of the ship
 // Because of some inconsistencies in ALT:RADAR, this function was developed to determine the true height above ground
-// This function does take into account the position of the parts in the current stage. This assumes that the current
-// stage parts are on the bottom of the rocket.
+// It uses the ship's bounding box (shipBounds, which updateShipInfo refreshes).
 // Passed the following
 //			nothing
 // Returns the following:
@@ -2365,7 +2378,8 @@ FUNCTION isLFFullThrust {
 // digits is the number of decimal places of the seconds, which are cut off and not rounded. If it is below 0, the smallest units
 // are left out as well: -1 leaves out the seconds, -2 the minutes and -3 the hours. If nothing is left to show, a zero is
 // shown in the smallest unit that is displayed, such as "0s", "0m" or "-0s".
-// Days are KUNIVERSE:HOURSPERDAY hours long, so with 24 hour days (the realistic universe)
+// padWithZeros (default FALSE) fills the decimals of the seconds out to digits places with zeros.
+// Days are KUNIVERSE:HOURSPERDAY hours long. The first two examples are for 24 hour days (the realistic universe).
 // example: given 90090.124 (seconds) and 2 digits, the function will return "1d 1h 1m 30.12s"
 // example: given 90090.124 (seconds) and 0 digits, the function will return "1d 1h 1m 30s"
 // example: given 0.3 (seconds) and 0 digits, the function will return "0s", and -0.3 gives "-0s"
@@ -2813,9 +2827,10 @@ FUNCTION evaluatePolynomial
 }
 
 // Warp To Value
-// This function timewarps until the passed delegate returns a value that is less than the targetValue.
-// This function keeps track of the rate of change of the value, and varies the warp speed to maintain
-// 10 seconds or less of realtime remaining for each warp speed.
+// This function timewarps (on rails) toward the time at which the passed delegate is expected to return targetValue.
+// It estimates that time from the rate of change of the value, warps faster while more than 15 seconds of real time are
+// left (up to maxWarpRate) and slower below 2 seconds. It ends at normal speed once less than 5 seconds of real time are
+// left and at least 10 seconds of game time have passed. It does not check that the value has been reached.
 // Note that the delegate passed must return a scalar, but can do other things as well.
 // Passed the following:
 //			delegate to function returning a scalar (delegate)
@@ -2842,7 +2857,7 @@ FUNCTION warpToValue
 	LOCAL firstTime IS TRUE.
 //	LOG "Time,Old Time,New Value,Old Value,Delegate Rate,Real Time Left" TO "Warping.csv".
 
-	// continue waiting until there is five seconds or less of real time remaining, or the delegate is less than the target value
+	// continue until there is less than five seconds of real time remaining at normal speed, and ten seconds have passed
 	UNTIL ((realTimeLeft < 5) AND (KUNIVERSE:TIMEWARP:RATE = 1)) AND newTime > startTime + 10 {
 		// if the rate is still changing, do nothing
 		IF KUNIVERSE:TIMEWARP:ISSETTLED {
@@ -2920,7 +2935,7 @@ FUNCTION warpToValuePhysics
 			}
 			IF firstTime SET firstTime TO FALSE.
 		}
-		// if the debug flag is active, print everything to the terminal
+		// print the value to the terminal (the check of the debug flag is commented out)
 //		IF (debug) {
 			PRINT "Delegate " + ROUND(delegate(),2) + "       " AT (0, 20).
 //		}
@@ -2937,7 +2952,7 @@ FUNCTION warpToValuePhysics
 // (WAIT UNTIL condition OR abortKeyPressed(), the loop of a burn, warpToTime and the solvers, which take it as a delegate: abortKeyPressed@).
 // Nothing runs in the background, so the key is only noticed where the script asks.
 // The key is the End key (abortKey), not Enter, which runs scripts from the loop terminal. It is not Escape: a terminal that has focus
-// captures it (the game does not pause), but kOS does not deliver it as a character (testAbort.ks showed that). All the keys that were typed since the last call are read and thrown
+// captures it (the game does not pause), but kOS does not deliver it as a character (tested in the game). All the keys that were typed since the last call are read and thrown
 // away, so that they do not run commands in the loop terminal after the script ends.
 // abortRequested is TRUE once the key was pressed and stays TRUE until the next resetAbort(), so every later check agrees, and a script
 // that ran this one can look at it after it returns.
@@ -3254,8 +3269,8 @@ FUNCTION stopWarpBefore {
 // Warp To Time
 // This function timewarps until the system time is the targetTime.
 // If there is an SOI change before the target time, the function will slow down for the SOI change.
-// This function keeps track of the rate of change of the value, and varies the warp speed to maintain
-// 10 seconds or less of realtime remaining for each warp speed.
+// It warps faster while more than 15 seconds of real time are left (unless the electric charge has fallen to 20% of what it
+// was when the warp started) and slower below 1 second.
 // Passed the following:
 //			target time (scalar, seconds from universe creation)
 //			abort check (delegate, returns TRUE to stop warping now, such as abortKeyPressed@; the default never aborts)
@@ -3294,7 +3309,7 @@ FUNCTION warpToTime
 			IF RES:NAME = "ElectricCharge" SET startPower TO RES:AMOUNT/RES:CAPACITY.
 		}
 		LOCAL currentPower IS 1.
-		// continue waiting until there is five seconds or less of real time remaining
+		// continue waiting until there is less than half a second of real time remaining at normal speed
 		UNTIL ((timeLeft < 0.5) AND (KUNIVERSE:TIMEWARP:RATE = 1)) OR abortCheck:CALL() {
 			LIST RESOURCES IN RESLIST.
 			FOR RES IN RESLIST {
@@ -3496,7 +3511,7 @@ FUNCTION distanceToTargetOrbitalPlane {
 // smallestStepRatio: the search ends when the step is initialStepSize / 2^smallestStepRatio. A guess that is already close
 // can start with a small step and end sooner with a lower ratio.
 // returns a lexicon
-// "Time" time until closest approach (seconds UT)
+// "Time" UT of the closest approach (seconds)
 // "Distance" distance of closest approach (meters)
 FUNCTION closestApproach {
 	PARAMETER initialGuess IS TIME:SECONDS.
@@ -3736,7 +3751,8 @@ FUNCTION burnTime {
 	RETURN m_i/m_dot*(1 - CONSTANT:E^(-dV/v_e)).
 }
 
-// function that calculates the time (in seconds) required before firing all engines at 100% for a suicide burn.
+// function that estimates a suicide burn with all engines at 100% from the current surface speed: how long it lasts, how far
+// the ship travels during it and the delta V that it needs.
 // Assumes that updateShipInfoCurrent has been run recently.
 // Currently only partially assumes vertical drop
 //   and does NOT assume constant acceleration or gravity.
@@ -3879,7 +3895,7 @@ FUNCTION getNormalVector {
 // This works for either elliptical or hyperbolic orbits.
 // If the true anomaly is less than the current true anomaly, response varies
 // based on eccentricity.
-//     In the elliptical case, it just adds the period to the true anomaly.
+//     In the elliptical case, it adds 360 degrees to the final true anomaly (the next orbit).
 //     In the hyperbolic case, it returns 0 seconds.
 FUNCTION trueAnomalyDeltaToTime {
 	PARAMETER orbitObject.
@@ -3987,7 +4003,7 @@ FUNCTION alertOperator {
 }
 
 // Formats a real-world (wall-clock) duration in seconds, e.g. "9.4s", "4m 09s" or "1h 04m 09s".
-// timeToString counts in game days (6 hours long) and so is wrong for real time; use this for
+// timeToString counts in game days (KUNIVERSE:HOURSPERDAY hours long) and so is wrong for real time; use this for
 // differences of KUNIVERSE:REALWORLDTIME.
 FUNCTION realTimeToString {
 	PARAMETER seconds.

@@ -500,7 +500,8 @@ FUNCTION solveBurnAtPoint {
 }
 
 // Angle between a v_infinity vector's direction and a parking orbit's plane.
-// 0 = v_infinity lies exactly in the plane; 90 = v_infinity is normal to the plane.
+// 0 = v_infinity lies exactly in the plane; 90 or -90 = v_infinity is normal to the plane (along planeNormal
+// or against it).
 FUNCTION planeMismatchAngle {
 	PARAMETER vInfinityVector.
 	PARAMETER planeNormal.
@@ -522,8 +523,8 @@ FUNCTION combinedDepartureDeltaV {
 	RETURN SQRT(vPark ^ 2 + vHyperbola ^ 2 - 2 * vPark * vHyperbola * COS(mismatchAngleDeg)).
 }
 
-// Lambert's problem by Gooding's method (Celestial Mechanics 48 (1990) 145-165). The path parameter x is
-// bounded (-1 to 1 for an ellipse, above 1 for a hyperbola), so the root is bracketed and solved with
+// Lambert's problem by Gooding's method (Celestial Mechanics 48 (1990) 145-165). The unknown x has a known
+// range (-1 to 1 for an ellipse, above 1 for a hyperbola), so the root is bracketed and solved with
 // findZeroBrent.
 // departureVector/arrivalVector are positions relative to the central body; shortWay picks the arc that
 // sweeps under 180 degrees.
@@ -1011,7 +1012,7 @@ FUNCTION bestEjectionFromOrbit {
 	LOCAL correctionPasses IS precision["soiIterations"].
 
 	// The orbit's own axes. Only the in-plane part of the eccentricity vector is kept; below 1e-5 the orbit
-	// is treated as circular, with true anomaly measured from the ship.
+	// is treated as circular, with true anomaly measured from the spec's position (the ship, for a real orbit).
 	LOCAL startPosition IS orbitSpec["position"].
 	LOCAL momentumVector IS VCRS(startPosition, orbitSpec["velocity"]).
 	LOCAL momentumSize IS momentumVector:MAG.
@@ -1360,8 +1361,9 @@ FUNCTION ejectionForExitTime {
 }
 
 // Where the ship crosses the departure body's SOI edge, relative to the body's centre, for an ejection
-// from bestEjectionFromOrbit or ejectionForExitTime: the burn direction turned through the true anomaly
-// from the burn to the edge, at the SOI radius. V(0, 0, 0) if there is no hyperbola to read it from.
+// from bestEjectionFromOrbit, ejectionForExitTime or ejectionFreeExit: the direction to the burn point, turned
+// through the true anomaly from the burn to the edge, at the SOI radius. V(0, 0, 0) if there is no hyperbola to
+// read it from.
 FUNCTION soiExitOffset {
 	PARAMETER ejection.
 	PARAMETER soiRadius.
@@ -1384,7 +1386,8 @@ FUNCTION soiExitOffset {
 //   precision   - from ejectionPrecision
 // A "design" spec whose plane is not forced by the latitude uses the closed form of ejectionLowerBound.
 // Returns the LEXICON of bestEjectionFromOrbit / ejectionForExitTime / ejectionFreeExit (the closed form:
-// just "deltaV" and "closedForm"); a "design" spec also carries the designed plane (see designParkingOrbit).
+// just "deltaV", "ejection" (0) and "closedForm"); a "design" spec also carries the designed plane (see
+// designParkingOrbit).
 FUNCTION ejectionDeltaVForExit {
 	PARAMETER orbitSpec.
 	PARAMETER vExit.
@@ -1549,9 +1552,9 @@ FUNCTION transferDeltaV {
 	// The exit velocity of the cheapest-looking candidate searched, reported when none worked.
 	LOCAL lastExitVelocity IS V(0, 0, 0).
 	LOCAL lowestBound IS 4 * invalidDeltaV.
-	// With exact timing the arc is still chosen, moved and aimed with the phase-free ejection (the exit times
-	// a fixed exit velocity can reach are narrow, so an early guess can fail); the timed burn is priced once,
-	// at the end, for the arc that won.
+	// With exact timing in the full stage the arc is still chosen, moved and aimed with the phase-free ejection
+	// (the exit times a fixed exit velocity can reach are narrow, so an early guess can fail), and the timed burn is
+	// priced once, at the end, for the arc that won. In the quick stage every ejection is priced with exact timing.
 	LOCAL stageTiming IS exactTiming AND NOT precision["exactExit"].
 	LOCAL soiRadius IS fromBody:SOIRADIUS.
 
@@ -2285,7 +2288,8 @@ FUNCTION computeRecommendedParkingPlane {
 				SET alternateLan TO lanOptions[0].
 			}
 		}
-		// No solution leaves the pure-minimum values, and verificationResidual shows it.
+		// With no solution the inclination is still raised but the LAN stays that of the minimum plane, and
+		// verificationResidual shows it.
 	}
 
 	LOCAL checkNormal IS getOrbitPlaneNormal(centralBody, finalInclination, finalLan).
@@ -2483,8 +2487,9 @@ FUNCTION orbitTimeToRadius {
 //   departureCount   - the number of departure times in all (-1: from samplesPerWindow and the range)
 // A window: between bodies, a synodic period. In the same SOI, a synodic period or four ship orbits,
 // whichever is shorter. With an escape orbit, the time to the first SOI change of either orbit, or searchSpan.
-// The search stops where no flight could arrive: the destination's last usable moment is its SOI change or,
-// in the same SOI, the time it reaches soiEdgeFraction of the SOI radius.
+// The search stops where no flight could arrive: the destination's last usable moment is its SOI change or, for
+// a destination on an escape orbit in the same SOI, the time it reaches soiEdgeFraction of the SOI radius if
+// that is sooner.
 // Defaults ("period": of a bound orbit, or see orbitTimeScale):
 //   - between bodies: 8 (coarse) or 24 (fine) departures per period of the quicker orbit, within 4 to 24
 //     (coarse) or 40 to 120 (fine); 5 or 41 flight times

@@ -230,8 +230,8 @@ UNTIL AG1 {
 		SET oldTime TO TIME:SECONDS.
 	}
 
-	// Maintain height above ground with 5 m/s horizontal speed in the direction of downslope until slope is less than 5.0 degrees
-	// Note that the steering is limited to a pitch of 85 degrees at minimum. This limits the remaining horizontal velocity
+	// Hover at about 500 m above the ground (until AG1) and fly toward the highest terrain found, at a horizontal speed in
+	// proportion to its distance. The pitch PID may tilt the ship up to 15 degrees from vertical.
 	PRINT "VSpeed SP = " + ROUND(T_PID:SETPOINT, 2) + "    " AT (40, 1).
 	PRINT "Slope = " + ROUND(downSlopeInfo["slope"], 2) + "     " AT (40, 2).
 	PRINT "               " AT (40, 3).

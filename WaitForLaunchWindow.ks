@@ -23,6 +23,8 @@ IF (targetInclination <> 0) OR (targetLAN <> 0) {
   //			"positive" (LEXICON, with data types of Solution)
   //			"negative" (LEXICON, with data types of Solution)
   //			"closest" (LEXICON, with data types of Solution)
+  //			"daylight" (LEXICON, with data types of Solution) the positive or negative solution that launches in daylight
+  //      "solutionType" (string) which kind of case was solved
   //      each argument passed to it (see above)
   //      "error" (string) states the error encountered, or "None"
   //      "useAlternate" (boolean, TRUE if using alternate formulae)
@@ -55,8 +57,9 @@ IF (targetInclination <> 0) OR (targetLAN <> 0) {
     //    solutions of the quadratic are the positive and negative solutions.
     // The reason for useAlternate is because depending on if you solve for x or y
     //    first, you end up with either a SIN(LAN) or a COS(LAN) on the bottom of
-    //    a fraction. Dividing by too small of a number is bad, so if the bottom
-    //    is less than 0.1, the system uses the alternate version of the equations.
+    //    a fraction. Dividing by too small of a number is bad, so the system uses
+    //    the alternate version of the equations (which divides by COS(LAN)) unless
+    //    ABS(COS(LAN)) is less than 0.1.
     //    Note that using the alternate version of the equations results in the
     //    same answers, but the values of the positive and negative solutions are
     //    swapped.

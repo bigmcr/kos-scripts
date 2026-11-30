@@ -33,7 +33,7 @@ SET loopMessage TO "Stopped " + distanceToString(heightAboveGround()) + " above 
 // find Universal Time of impact with the ground.
 // returns UT in seconds.
 FUNCTION findImpactUT {
-  // returns estimated height above ground of given ship at given time.
+  // returns the estimated distance (absolute value) between the given ship and the ground at the given time.
   FUNCTION absHeightAtUT {
     PARAMETER utToInspect.
     PARAMETER shipToInspect IS SHIP.

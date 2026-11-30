@@ -7,7 +7,7 @@ CLEARSCREEN.
 // Mode 2 - Activate warp to until altitude is below 45% of the atmosphere's thickness
 // Mode 3 - Activate engines (full thrust) until surface speed is 25% of initial orbital speed
 // Mode 4 - Maintain surface retrograde while enabling parachutes
-// Mode 5 - When all parachutes are deployed or ALT < 100 m, maintain vertical speed
+// Mode 5 - Once the parachutes are deployed and the height is under 1000 m, hold a vertical speed until under 2 m
 // Mode 6 - Kill engines, use RCS to stabilize
 
 LOCAL T_PID IS PIDLOOP(0.5, 0.1, 0, 0, 1).			// PID loop to control trottle during vertical descent phase
@@ -191,7 +191,7 @@ UNTIL mode > 6 {
 		IF (CHUTES AND (aboveGround < 1000)) advanceMode().
 	}
 	// Mode 5 - Maintain Vertical Speed at setpoint until height above ground is less than 2 meters
-	// Note that the steering is limited in patch based on height above ground. This cancels the last horizontal velocity
+	// Note that the steering is limited in pitch based on height above ground. This cancels the last horizontal velocity
 	IF mode = 5 {
 		PRINT "AGL = " + ROUND(aboveGround) + "        " AT (40, 1).
 		PRINT "AGL < 2        " AT (40, 2).

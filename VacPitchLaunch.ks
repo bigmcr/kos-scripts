@@ -25,6 +25,7 @@ LOCAL launchAzimuth IS desiredAzimuth(gravTurnEnd, finalInclination).
 IF finalInclination < 0 SET finalInclination TO ABS(finalInclination).
 
 LOCAL mode IS 0.
+// NOTE: nothing moves the script past mode 2 at present, and there is no code for modes 3 and 5.
 // Mode 0 - Prelaunch - may add pauses for orbital alignments later
 // Mode 1 - LF rampup
 // Mode 2 - Vertical climb
@@ -185,7 +186,7 @@ UNTIL mode > 6 {
 
 		// attempt at calculating the throttle to ensure maxGs acceleration at most
 		// note that maxGs is relative to sea level on THIS BODY, not Earth/Kerbin.
-		// desired throttle = (maxGs + body_g - accel from SRBs)/available accel from variable engines
+		// desired throttle = (maxGs * body_g - accel from SRBs)/available accel from variable engines
 		IF (shipInfo["Maximum"]["Variable"]["Accel"] <> 0) {
 			IF minThrottle <> 1	SET globalThrottle TO (((maxGs*body_g - shipInfo["Current"]["Constant"]["Accel"]) / shipInfo["Maximum"]["Variable"]["Accel"]) - minThrottle)/(1-minThrottle).
 			ELSE				SET globalThrottle TO  ((maxGs*body_g - shipInfo["Current"]["Constant"]["Accel"]) / shipInfo["Maximum"]["Variable"]["Accel"]).
@@ -220,7 +221,7 @@ UNTIL mode > 6 {
 		// current orbital velocity is greater than the orbital velocity for a circular orbit at this altitude
 		// periapsis is within 1 km of current altitude (burn is complete)
 		// apoapsis is greater than 10 minutes away AND periapsis is greater than 10 minutes away
-		//		AND altitude is greater than 100,000 meters AND vertical speed is positive
+		//		AND altitude is above the atmosphere (100,000 meters without one) AND vertical speed is positive
 		//		AND periapsis is above ground
 		IF (SHIP:VELOCITY:ORBIT:SQRMAGNITUDE*0.999 > MU/(ALTITUDE + SHIP:BODY:RADIUS)) {
 			SET endMessage TO "Final orbital velocity met".

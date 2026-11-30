@@ -57,7 +57,8 @@ IF errorCode = "None" AND NOT burnWithRCS SET errorCode TO burnFeasibilityError(
 // the same ratio, each on a multiple of 0.5 % (normalizeThrustLimits, library.ks). A burn that is short at full thrust is then stretched by
 // lowering the limiters of the engines that fire first, to take limitedBurnTime: a burn of a few seconds is a burn that is a few tenths of a
 // second off at the end, and a small delta V is delivered more precisely over a longer time. That is only done when the whole burn is in one
-// stage. The limiters are put back to 100 % when the script ends (limitFraction is the highest limit that was used, as a fraction).
+// stage. Lowered limiters are put back to 100 % when the script ends, unless the ship staged (limitFraction is the highest limit that
+// was used, as a fraction).
 LOCAL limitedBurnTime IS 10.												// s, the duration that a short burn is stretched to
 LOCAL limitFraction IS 1.
 IF errorCode = "None" AND NOT burnWithRCS AND usedStages:LENGTH > 0 {
@@ -181,7 +182,7 @@ IF errorCode = "None" {
 	LOCAL highestUsedStage IS 0.
 	LOCAL lowestUsedStage IS -1.
 	// The time with no thrust while staging. The engines of the next stage light when the STAGE command that fires them runs, so the gap
-	// is the time that the burn loop takes to notice the flameout, about 0.1 s (stageReactionTime), plus stageCommandTime for each STAGE command before the one that lights
+	// is the time that the burn loop takes to notice the flameout, about 0.15 s (stageReactionTime), plus stageCommandTime for each STAGE command before the one that lights
 	// the engines (stages in between with no engines of their own). stageFunction waits 0.5 s and then rebuilds shipInfo for each command,
 	// and that is stageCommandTime (the measured loop time of every staging is written to Maneuver.csv, "stage loop time measured").
 	LOCAL stageReactionTime IS 0.15.
@@ -349,7 +350,7 @@ IF errorCode = "None" {
 	}
 	LOCAL settledRate IS 0.1.
 	LOCAL dampRate IS 0.														// 0 when the rates are not known: only the time limit of the damping wait is used
-	LOCAL settleLimit IS 120.													// s after the start of the turn that an aligned ship is given to get under settledRate
+	LOCAL settleLimit IS 120.													// s that the turn back from facing the Sun waits for an aligned ship to get under settledRate before going on
 	IF turnKnown {
 		IF rotationInfo["RCS"] AND NOT useRCSforRotation {
 			SET turnMargin TO turnMargin * 2.
@@ -574,7 +575,7 @@ IF errorCode = "None" {
 		}
 	}
 
-	// if called to face the sun and the node is more than 60 minutes away, turn to face the primary.
+	// if called to face the sun and the node is more than 60 minutes away, turn to face the Sun.
 	// turn on physics warp for the rotation if allowed
 	IF physicsWarpLevel {
 		SET KUNIVERSE:TIMEWARP:MODE TO "PHYSICS".
@@ -639,7 +640,7 @@ IF errorCode = "None" {
 		IF alignEnd = "ignition time" PRINT "WARNING: the ship was not aligned and settled by the ignition time (" + ROUND(VANG(SHIP:FACING:VECTOR, globalSteer), 2) + " deg off, " + ROUND(rateAtAlignment * CONSTANT:RADTODEG, 3) + " deg/s)".
 	}
 
-	// if the node is more than 5 minutes away, pause to allow all roll rotation to be damped out: until the rotation is under dampRate
+	// if the node is more than 5 minutes away, pause to let the rotation damp out: until the pitch and yaw rate is under dampRate
 	// (see settledRate), or for twice the steering manager's stopping time, which is how long it takes to stop from the fastest rate,
 	// and is all that is waited when the ship's turn rate is not known
 	// (not in stock: the warp freezes the rotation, see the first wait)
@@ -671,8 +672,9 @@ IF errorCode = "None" {
 	SET KUNIVERSE:TIMEWARP:WARP TO 0.
 	SET KUNIVERSE:TIMEWARP:MODE TO "RAILS".
 
-	// if ullage is not a concern, warp to 30 seconds before burntime, or earlier if the turn to the burn direction (up to 180 degrees,
-	// since the burn direction has moved while the ship waited) needs more time than that before the ignition
+	// if ullage is not a concern, warp to 30 seconds before the node (or 1.5 times t_ign before it, if that is earlier), or earlier
+	// still if the second turn to the burn direction (the burn direction has moved while the ship waited, see reTurnAngle) needs more
+	// time than that before the ignition
 	IF (isStock() OR (ullage = 0)) {
 		warpToTime(TIME:SECONDS + nodeETA() - MAX(MAX(1.5*t_ign, 30), t_ign + turnLead), executeStop@).
 		IF debug AND NOT suppressPrinting PRINT "Aligning with the maneuver node (again). Burn ETA: " + timeToString(nodeETA() - t_ign, 2).
@@ -991,8 +993,8 @@ IF errorCode = "None" {
 		logMe:ADD("turn time planned (margin " + turnMargin + ", settle " + turnSettle + ")," + ROUND(turnPlannedTime, 2) + ",s").
 		logMe:ADD("turn angle left after the solver," + ROUND(turnAngleAfterSolver, 3) + ",deg").
 		logMe:ADD("turn aligned after (-1 not aligned)," + ROUND(turnAlignedAfter, 2) + ",s").
-		// how the first wait ended when the ship was first aligned, and the
-		// time that it was given to settle after that
+		// how the first wait ended, the second alignment's allowance, the ullage check, when the ship was first aligned and the time
+		// that it was then given to settle
 		logMe:ADD("alignment wait ended by," + alignEnd).
 		logMe:ADD("second alignment: angle allowed for and time given (lead)," + ROUND(reTurnAngle, 1) + "," + ROUND(turnLead, 1) + ",deg and s").
 		logMe:ADD("ullage check," + ullageStatus).

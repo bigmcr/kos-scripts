@@ -125,7 +125,7 @@ FUNCTION applyPlantEffort {
 //   Scalar - the top speed, in m/s on each axis, that keeps one move within that propellant, or -1 if shipInfo does not report
 //   any RCS propellant (so there is nothing to base a limit on). The rocket equation, with the RCS Isp (IspRCS), the ship's mass
 //   (CurrentMass) and the RCS propellant mass (fuelRCSMass) from shipInfo["CurrentStage"], gives the delta-v that
-//   propellantFraction of the propellant is worth (never more than the stage's DeltaVRCS). Getting to a speed and stopping again on
+//   propellantFraction of the propellant is worth. Getting to a speed and stopping again on
 //   one axis costs twice that speed in delta-v, and the thrusters on different axes burn separately, so all axisCount axes at
 //   once cost 2 * axisCount times the speed.
 // Side Effects:
@@ -359,7 +359,7 @@ FUNCTION formatTableRow {
 // Side Effects:
 //   Prints the telemetry table at fixed screen rows: per axis the distance, velocity, velocity loop setpoint and RCS output (% of
 //   full thrust), then the optional setpoint column and key hints, then the message log from logStatus() from row 16 down. Needs a
-//   terminal at least 84 columns wide.
+//   terminal at least 77 columns wide.
 FUNCTION printStatus {
     PARAMETER setpointList IS LIST().
     PARAMETER unitsList IS LIST("m", "m", "m").
@@ -737,8 +737,8 @@ LOCAL portSearchFinished IS FALSE.
 // Inputs:
 //   None.
 // Outputs:
-//   String - "" unless the control part is a docking port and the target has neither a free docking port of its size nor a grabbing
-//   arm, in which case why the docking cannot go ahead.
+//   String - "" unless the control part is not a grabbing arm and the target has neither a free docking port of its size nor a
+//   grabbing arm, in which case why the docking cannot go ahead.
 // Side Effects:
 //   If TARGET is a vessel, sets TARGET to its free docking port that is closest to this ship's control part and, unless that is a
 //   grabbing arm, is the same size as the control part's port. Where the port is on the vessel does not matter: auto mode's standoff
@@ -803,8 +803,8 @@ FUNCTION selectDockingPort {
 // Outputs:
 //   String - why the docking cannot start, or "" if it can. The checks, in order: there is a target; it is a vessel or docking port;
 //   it is within maxDistance; the control part is a docking port or grabbing arm; the RCS can thrust along every axis; and, if the
-//   target is a docking port: it is on another vessel, it is ready, it is the same size as the control port (not checked for a
-//   grabbing arm) and the ship is in front of it.
+//   target is a docking port: it is on another vessel, it is ready and it is the same size as the control port (not checked for a
+//   grabbing arm). A target part that is not a docking port must be on another vessel too.
 // Side Effects:
 //   None.
 FUNCTION getStartProblem {
@@ -869,7 +869,7 @@ IF startProblem <> "" {
     LOCAL relayMeasureCycles IS 3.
     LOCAL innerRelayMaxDuration IS 40.
     // the position loop step test is used only if usePositionStepTest is TRUE; otherwise Kp is derived (see the Tuning Position stage)
-    LOCAL outerStepSpeed IS 0.5. // m/s of each axis's step, which is the sign that moves the ship toward zero position (see the stage)
+    LOCAL outerStepSpeed IS 0.5. // m/s of each axis's step; its sign is normally the one that moves the ship toward zero position (see the stage)
     LOCAL outerStepAttempts IS 3. // the whole test is repeated up to this many times if it fails
     LOCAL outerStepMinFore IS 15. // metres: Fore only steps toward the target if this much is still left after every attempt's step
     LOCAL positionTimeConstantFactor IS 1.5. // derived Kp = 1 / (this * the velocity loop's ultimate period Pu)
@@ -947,7 +947,7 @@ IF startProblem <> "" {
 	LOCAL innerActuatorDelegate IS applyViaInnerLoop@:BIND(velocityPIDLoop, rcsAccelActuator, vectorGetterAsList(getMaxAccel@), velocityGetter).
 	LOCAL outerResult IS LEXICON().
 
-	LOCAL setpointList IS LIST(0, 0, 0). // metres Fore, Top, Starboard; while auto mode runs, Fore is a velocity in m/s
+	LOCAL setpointList IS LIST(0, 0, 0). // metres Fore, Top, Starboard; while auto mode is lining up and closing in, Fore is a velocity in m/s
 	LOCAL tempChar IS "".
 	LOCAL currentVel IS getRelativeVelocity().
 	LOCAL currentPos IS getRelativePosition().
@@ -976,7 +976,8 @@ IF startProblem <> "" {
 	}.
 
 	// Works out where auto mode has to go first: the default position, and whether the ship has to move clear of the target (and its
-	// bounding box) before it can line up. Called when auto mode starts, and again if the target changes to one of its ports.
+	// bounding box) before it can line up. Called when auto mode starts, again if the target changes to one of its ports, and if the
+	// ship is found behind the port's face while lining up.
 	LOCAL planAutoApproach IS {
                 SET autoStandoff TO FALSE.
                 SET autoDefault TO getDefaultPosition().
@@ -1229,7 +1230,8 @@ IF startProblem <> "" {
 				logStatus("Target unpacked at " + ROUND(TARGET:POSITION:MAG) + " m: its rotation is checked from now on").
 			}
 
-			// The keys: X or ESC exits, and any other key cancels auto mode, which leaves the ship holding the position that it is at.
+			// The keys: X or ESC exits (kOS does not normally deliver ESC to a script, so in practice X), and any other key cancels auto mode,
+			// which leaves the ship holding the position that it is at.
 			IF tempChar <> "" {
 				IF tempChar:TOLOWER() = "x" OR tempChar = escapeChar {
 					SET abortReason TO "Docking aborted: operator exit".

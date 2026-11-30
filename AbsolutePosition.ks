@@ -33,7 +33,7 @@ LOCAL r_3 IS V(0,0,0).
 LOCAL v_1 IS V(0,0,0).
 LOCAL v_2 IS V(0,0,0).
 LOCAL v_3 IS V(0,0,0).
-// Time Offset is offset in time from now, in units tenths of the synodic period of the two bodies
+// Each step is 1/16 of the shorter of the two bodies' orbital periods, for 30 of those periods
 FOR timeOffset IN RANGE(0, 30 * 16, 1) {
   SET timeStampNew TO startTime + (timeOffset / 16) * period.
   SET r_1 TO absolutePosition(fromBody, timeStampNew).
