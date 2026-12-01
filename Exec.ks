@@ -307,13 +307,14 @@ IF errorCode = "None" {
 
 	// The turn to the burn direction. A ship with little control authority can take a very long time to turn, so the
 	// turn starts now, before the solver (the ship keeps turning while the solver runs). The time that it needs comes from
-	// shipInfo["Rotation"] (library.ks, updateStoppingTime): the measured angular acceleration and the steering manager's stopping time,
-	// which turnTimeFor turns into the time for this angle. That is the ideal time (no lag in the steering controller), so the planned
-	// time is turnMargin times it, plus turnSettle for the rotation to damp out. The angle left when
+	// shipInfo["Rotation"] (library.ks, updateStoppingTime): the ship's angular acceleration and the steering manager's stopping time,
+	// which turnTimeFor turns into the time for this angle. That is the ideal time to within 1 deg with the coasting steering gains (a
+	// rigid ship, no lag in the inner loop), so the planned time is turnMargin times it, plus turnSettle for the rotation to damp out. The angle left when
 	// the solver finishes and the time to be aligned are written to Maneuver.csv, to check the margin.
-	// If the rotation was measured with RCS on and the turn is done without it, the ship turns slower than measured, and the margin is doubled.
+	// If the acceleration was read with RCS on and the turn is done without it, the ship turns slower than that, and the margin is doubled.
 	LOCAL turnSettle IS 5.														// s allowed for the rotation to damp out after the turn
 	LOCAL turnMargin IS 1.5.													// planned turn time / ideal turn time
+	refreshRotationAccel().															// as the ship is now: steering locked, RCS set for the turn, engines off
 	LOCAL rotationInfo IS shipInfo["Rotation"].
 	LOCAL turnKnown IS rotationInfo["Accel"] > 0.
 	LOCAL turnToSun IS faceSun AND nodeETA() > 60*60.								// the first turn is to face the Sun, not the burn direction
@@ -323,12 +324,12 @@ IF errorCode = "None" {
 	LOCAL turnStartUT IS TIME:SECONDS.
 	LOCAL turnAlignedAfter IS -1.												// s from the start of the turn to being aligned, -1 if not aligned before the ignition
 	LOCAL turnAngleAfterSolver IS -1.											// deg still to turn when the solver finished
-	LOCAL turnIdealTime IS -1.													// s, -1 if the rotation has not been measured
+	LOCAL turnIdealTime IS -1.													// s, -1 if the ship's turn rate is not known
 	LOCAL turnPlannedTime IS -1.
 	LOCAL turnLead IS 0.														// s that the second alignment (just before the burn) is given, for a turn of up to 180 degrees
 	// The rotation rate (rad/s) that counts as stopped when waiting to be aligned (settledRate), and the tighter one for the damping wait
 	// after it (dampRate). Both are for the pitch and yaw rate, without any roll about the ship's axis (rotationSettled in library.ks). A fixed rate does not work for a ship that turns slowly, which is under it
-	// all the time, so the test says nothing. With the ship's measured rates they are fractions of the fastest rotation that the steering
+	// all the time, so the test says nothing. With the ship's known rates they are fractions of the fastest rotation that the steering
 	// manager allows (MaxRate), never more than 0.1 rad/s, and not below a floor:
 	//   stock:     settled at 10% of MaxRate (floor 0.0005 rad/s, about 0.03 deg/s, which the steering's own wobble can exceed),
 	//              damped at 2% of MaxRate (floor 0.0005).
@@ -354,7 +355,7 @@ IF errorCode = "None" {
 	IF turnKnown {
 		IF rotationInfo["RCS"] AND NOT useRCSforRotation {
 			SET turnMargin TO turnMargin * 2.
-			IF NOT suppressPrinting PRINT "The rotation was measured with RCS on and RCS is off for the turn: the turn time is a guess".
+			IF NOT suppressPrinting PRINT "The turn rate was read with RCS on and RCS is off for the turn: the turn time is a guess".
 		}
 		SET turnIdealTime TO turnTimeFor(rotationInfo["Accel"], rotationInfo["StoppingTime"], turnAngle).
 		SET turnPlannedTime TO turnIdealTime * turnMargin + turnSettle.
@@ -1001,7 +1002,7 @@ IF errorCode = "None" {
 		logMe:ADD("first aligned after (-1 never), give up time," + ROUND(firstAlignedAfter, 2) + "," + ROUND(alignGiveUp, 1) + ",s").
 		logMe:ADD("rotation rate when the first wait ended (total, without the roll), settled and damped limits (on the rate without the roll)," + ROUND(rateAtAlignment, 6) + "," + ROUND(turnRateAtAlignment, 6) + "," + ROUND(settledRate, 6) + "," + ROUND(dampRate, 6) + ",rad/s").
 		logMe:ADD("rotation accel and stopping time," + ROUND(rotationInfo["Accel"] * CONSTANT:RADTODEG, 5) + "," + ROUND(rotationInfo["StoppingTime"], 3) + ",deg/s^2 and s").
-		logMe:ADD("rotation measured with RCS and turned with RCS," + rotationInfo["RCS"] + "," + useRCSforRotation).
+		logMe:ADD("rotation read with RCS and turned with RCS," + rotationInfo["RCS"] + "," + useRCSforRotation).
 		// the time that the loop was busy staging (the engines of the new stage are already thrusting during most of it)
 		LOCAL gapLine IS "stage loop time measured".
 		FOR eachGap IN stageGaps SET gapLine TO gapLine + "," + eachGap.

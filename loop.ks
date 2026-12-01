@@ -26,11 +26,25 @@ RUNPATH("loopCommands").
 RUNPATH("loopTerminal").
 
 SET STEERINGMANAGER:MAXSTOPPINGTIME TO defaultStoppingTime().		// 1 s stock, 15 s RealFuels
-// Replace that default with one based on how fast the ship can turn (the default if landed). Use the saved measurement from the
-// last boot if it still describes this ship, because measuring takes several seconds and moves the ship a little.
-// Without a saved one, the ship is only measured where it is safe to move it (see canMeasureRotationAtBoot).
-LOCAL haveRotationData IS loadRotationData().
-updateStoppingTime((NOT haveRotationData) AND canMeasureRotationAtBoot(), TRUE).
+updateStoppingTime().
+// Replace that default with one based on how fast the ship can turn, as the steering manager sees it. This needs the ship to be coasting
+// above any atmosphere, and does not turn it.
+refreshRotationAccel().
+
+// Read the turn rate again every few seconds while the steering is locked, because staging, RCS and burning fuel change it.
+GLOBAL rotationPollUT IS TIME:SECONDS + 2.
+WHEN TIME:SECONDS >= rotationPollUT THEN {
+	pollRotationAccel().
+	SET rotationPollUT TO TIME:SECONDS + 2.
+	RETURN TRUE.
+}
+
+// The steering gains for coasting are replaced by the kOS defaults while the engines fire, in an atmosphere and on the ground, so set
+// them again whenever that changes. The trigger stays active in the scripts that are run from here.
+ON steeringIsCoasting() {
+	updateSteeringGains().
+	RETURN TRUE.
+}
 
 FUNCTION functionCaller {
 		PARAMETER func, minArguments, maxArguments, args.
@@ -442,5 +456,6 @@ UNTIL done {
 	WAIT 0.1.
 }
 
+updateSteeringGains(TRUE).						// leave the steering manager with its default gains, nothing will update them from here
 CLEARSCREEN.
 PRINT "Loop exited".

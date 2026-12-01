@@ -472,7 +472,7 @@ FUNCTION addValuePair {
 }
 
 // Rotation Text
-// A value from shipInfo["Rotation"] with its unit, or "unknown" if the ship's turn rate has not been measured (it is 0, or -1 for the turn time).
+// A value from shipInfo["Rotation"] with its unit, or "unknown" if the ship's turn rate has not been read (it is 0, or -1 for the turn time).
 //		toDegrees - TRUE if the value is in radians and should be shown in degrees
 FUNCTION rotationText {
 	PARAMETER rotationKey, places, unitText, toDegrees.
@@ -505,7 +505,7 @@ FUNCTION shipInfoCells {
 	addValuePair(cells, rowNumber, "Max stopping time", {RETURN rotationText("StoppingTime", 2, " s", FALSE).},
 		"180 degree turn time", {RETURN rotationText("TurnTime", 1, " s", FALSE).}).
 	SET rowNumber TO rowNumber + 1.
-	addValuePair(cells, rowNumber, "RCS on when measured", {RETURN shipInfo["Rotation"]["RCS"]:TOSTRING.}).
+	addValuePair(cells, rowNumber, "RCS on when read", {RETURN shipInfo["Rotation"]["RCS"]:TOSTRING.}).
 	SET rowNumber TO rowNumber + 2.
 
 	// the engines of the current stage

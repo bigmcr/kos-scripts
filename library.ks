@@ -25,11 +25,12 @@ GLOBAL densityLookUp IS LEXICON().
 FOR eachResource IN SHIP:RESOURCES {densityLookUp:ADD(eachResource:NAME, eachResource:DENSITY * 1000).}
 
 GLOBAL shipInfo IS Lexicon().
-GLOBAL rotationLastAccel IS 0.				// Last measured angular acceleration (rad/s²), the lower of pitch and yaw. 0 if never measured.
-GLOBAL rotationLastMass IS 1.				// SHIP:MASS (t) when rotationLastAccel was measured. Used to rescale it after staging.
-GLOBAL rotationLastRCS IS FALSE.			// Whether RCS was on when rotationLastAccel was measured (the RCS thrusters add to the torque). Recorded only; the measurement does not change it.
+GLOBAL rotationLastAccel IS 0.				// Last angular acceleration read from the steering manager (rad/s²), the lower of pitch and yaw. 0 if never read.
+GLOBAL rotationLastMass IS 1.				// SHIP:MASS (t) when rotationLastAccel was read. Used to rescale it after staging, until it can be read again.
+GLOBAL rotationLastRCS IS FALSE.			// Whether RCS was on when rotationLastAccel was read (the RCS thrusters add to the torque). Recorded only.
+GLOBAL rotationPollStop IS -1.				// For pollRotationAccel: MAXSTOPPINGTIME at its last call if the steering was locked then, otherwise -1.
+GLOBAL rotationHoldDirection IS SHIP:FACING.	// What refreshRotationAccel holds while it locks the steering for a moment.
 GLOBAL multiPassPlanPath IS "1:multiPassBurn.json".	// The plan that multiPassBurn.ks saves on the local drive (see finishMultiPassPlan)
-GLOBAL rotationFile IS "1:rotation.json".	// On the local drive, so a reboot can skip the measurement. See saveRotationData and loadRotationData.
 
 GLOBAL shipEnginesThrusting IS TRUE.			// Whether any engine that can push the ship was lit and not flamed out when stageIfNeeded last looked.
 
@@ -275,166 +276,183 @@ FUNCTION correctFuelName {
 	RETURN fuelName.
 }
 
-// Sets one of the ship's control axes ("Pitch", "Yaw" or "Roll") to a value from -1 to 1.
-FUNCTION setControlAxis {
-	PARAMETER axisName.
-	PARAMETER axisValue.
-	IF axisName = "Pitch" SET SHIP:CONTROL:PITCH TO axisValue.
-	ELSE IF axisName = "Yaw" SET SHIP:CONTROL:YAW TO axisValue.
-	ELSE SET SHIP:CONTROL:ROLL TO axisValue.
-}
-
-// Actively measures how quickly the ship can start rotating about each axis, by applying full control input and watching SHIP:ANGULARVEL.
-// Only call this when the ship is free to turn: it unlocks steering, turns SAS off during the test (and restores it), and leaves the
-// ship rotating about as it was. Returns a lexicon of "Pitch", "Yaw" and "Roll" angular accelerations in rad/s²
-// (0 where the ship did not respond).
-FUNCTION measureRotationAccel {
-	PARAMETER maxMeasureTime IS 2.					// longest time to apply full input (s)
-	PARAMETER maxRateChange IS 0.1.					// stop applying input once the rate has changed this much (rad/s)
-	LOCAL accelResult IS LEXICON("Pitch", 0, "Yaw", 0, "Roll", 0).
-	LOCAL oldSAS IS SAS.
-	SET SAS TO FALSE.
-	UNLOCK STEERING.
-	SET SHIP:CONTROL:NEUTRALIZE TO TRUE.
-	WAIT 0.5.
-
-	FOR axisName IN accelResult:KEYS {
-		// the axes are fixed in the ship-raw frame, the same frame that SHIP:ANGULARVEL is in
-		LOCAL axisVector IS SHIP:FACING:STARVECTOR.
-		IF axisName = "Yaw" SET axisVector TO SHIP:FACING:TOPVECTOR.
-		IF axisName = "Roll" SET axisVector TO SHIP:FACING:FOREVECTOR.
-
-		LOCAL startRate IS VDOT(SHIP:ANGULARVEL, axisVector).
-		LOCAL startMoment IS TIME:SECONDS.
-		setControlAxis(axisName, 1).
-		UNTIL (TIME:SECONDS - startMoment >= maxMeasureTime) OR (ABS(VDOT(SHIP:ANGULARVEL, axisVector) - startRate) >= maxRateChange) WAIT 0.
-		LOCAL elapsedTime IS TIME:SECONDS - startMoment.
-		LOCAL rateChange IS ABS(VDOT(SHIP:ANGULARVEL, axisVector) - startRate).
-		IF elapsedTime > 0 SET accelResult[axisName] TO rateChange / elapsedTime.
-
-		// Undo the rotation just added: push the other way until the rate is back to where it started.
-		setControlAxis(axisName, -1).
-		LOCAL stopStart IS TIME:SECONDS.
-		UNTIL (ABS(VDOT(SHIP:ANGULARVEL, axisVector) - startRate) < 0.005) OR (TIME:SECONDS - stopStart > 2 * elapsedTime + 1) WAIT 0.
-		SET SHIP:CONTROL:NEUTRALIZE TO TRUE.
-		WAIT 0.5.
-	}
-	SET SAS TO oldSAS.
-	RETURN accelResult.
-}
-
 // Finds the Max Stopping Time that lets a ship with the given angular acceleration (rad/s²) turn through turnAngle (degrees) in no more
-// than targetTime (s). The steering manager limits the rotation rate to accel * stoppingTime, so the turn takes turnAngle/(accel*T) + T.
-// The smallest (gentlest) T that meets targetTime is returned; if targetTime cannot be met, the T that turns fastest is returned.
-// The result is limited to between minTime and maxTime. If accel is not positive, maxTime is returned.
+// than targetTime (s), according to turnTimeFor. The smallest (gentlest) time that meets targetTime is returned; if none does, the one
+// that turns fastest is returned. Times from minTime to maxTime are tried, 0.5 s apart. If accel is not positive, maxTime is returned.
 FUNCTION calculateStoppingTime {
 	PARAMETER accel.
 	PARAMETER turnAngle IS 180.
-	PARAMETER targetTime IS 60.
+	PARAMETER targetTime IS 40.
 	PARAMETER minTime IS 1.
 	PARAMETER maxTime IS 30.
 	IF accel <= 0 RETURN maxTime.
-	LOCAL turnRadians IS turnAngle * CONSTANT:DEGTORAD.
-	LOCAL fastestTime IS 2 * SQRT(turnRadians / accel).
-	LOCAL bestStop IS SQRT(turnRadians / accel).
-	IF targetTime > fastestTime SET bestStop TO (targetTime - SQRT(targetTime^2 - 4 * turnRadians / accel)) / 2.
-	RETURN MIN(maxTime, MAX(minTime, bestStop)).
+	LOCAL bestStop IS minTime.
+	LOCAL bestTurnTime IS turnTimeFor(accel, minTime, turnAngle).
+	LOCAL tryStop IS minTime.
+	UNTIL bestTurnTime <= targetTime OR tryStop >= maxTime {
+		SET tryStop TO MIN(tryStop + 0.5, maxTime).
+		LOCAL tryTurnTime IS turnTimeFor(accel, tryStop, turnAngle).
+		IF tryTurnTime < bestTurnTime {
+			SET bestStop TO tryStop.
+			SET bestTurnTime TO tryTurnTime.
+		}
+	}
+	RETURN bestStop.
 }
 
-// How long a turn through turnAngle (degrees) takes, in seconds, for a ship that can accelerate its rotation at accel (rad/s^2) while the
-// steering manager limits the rotation rate to accel * stoppingTime. Returns -1 if accel is not positive (unknown).
+// How long a turn through turnAngle (degrees) takes, in seconds, until the pointing error is down to 1 degree, for a ship that can
+// accelerate its rotation at accel (rad/s^2) with the gains that updateSteeringGains sets for coasting. The steering manager asks for a
+// rotation rate of Kp * error, limited to accel * stoppingTime, where Kp = MIN(1, 1/stoppingTime). So the ship speeds up, cruises at the
+// limit if the turn is large enough, and then closes in on the target with the time constant 1/Kp. Returns -1 if accel is not positive
+// (unknown).
 FUNCTION turnTimeFor {
 	PARAMETER accel.
 	PARAMETER stoppingTime.
 	PARAMETER turnAngle IS 180.
 	IF accel <= 0 RETURN -1.
 	LOCAL turnRadians IS turnAngle * CONSTANT:DEGTORAD.
-	IF turnRadians >= accel * stoppingTime^2 RETURN turnRadians / (accel * stoppingTime) + stoppingTime.	// speeds up, cruises at the limit, slows down
-	RETURN 2 * SQRT(turnRadians / accel).																// never reaches the limit
+	LOCAL finalError IS 1 * CONSTANT:DEGTORAD.
+	LOCAL gainP IS MIN(1, 1 / stoppingTime).
+	LOCAL slowError IS accel * stoppingTime / gainP.						// the error at which the rate asked for drops below the limit (rad)
+	LOCAL slowStart IS slowError.											// the error when the ship starts to slow down (rad)
+	LOCAL totalTime IS 0.
+	IF turnRadians >= slowError + accel * stoppingTime^2 / 2 {
+		// reaches the rate limit: speeding up and cruising
+		SET totalTime TO stoppingTime / 2 + (turnRadians - slowError) / (accel * stoppingTime).
+	} ELSE {
+		// speeds up until its rate is the rate asked for, Kp * error
+		SET slowStart TO (SQRT(accel^2 + 2 * accel * gainP^2 * turnRadians) - accel) / gainP^2.
+		SET totalTime TO gainP * slowStart / accel.
+	}
+	IF slowStart > finalError SET totalTime TO totalTime + LN(slowStart / finalError) / gainP.
+	RETURN totalTime.
 }
 
-// Saves the last turn-rate measurement to the local drive (about 1.2 kB as JSON), along with the ship's name and part count so that
-// loadRotationData can tell when it no longer describes this ship. Skipped if the drive is too full.
-FUNCTION saveRotationData {
-	IF rotationLastAccel <= 0 RETURN.
-	IF EXISTS(rotationFile) DELETEPATH(rotationFile).
-	IF CORE:VOLUME:FREESPACE < 1500 RETURN.
-	WRITEJSON(LEXICON("Accel", rotationLastAccel, "Mass", rotationLastMass, "RCS", rotationLastRCS, "Name", SHIP:NAME, "Parts", SHIP:PARTS:LENGTH), rotationFile).
-}
-
-// Loads the measurement that saveRotationData saved, so that a reboot doesn't need to move the ship to measure it again.
-// The file is ignored (and TRUE is not returned) if it is missing or unreadable, or if the ship's name or number of parts has changed
-// (docking, a lost or added part, staging, or a different vessel on this core). Returns TRUE if rotationLastAccel and
-// rotationLastMass were loaded.
-FUNCTION loadRotationData {
-	IF NOT EXISTS(rotationFile) RETURN FALSE.
-	LOCAL savedData IS READJSON(rotationFile).
-	IF NOT savedData:ISTYPE("Lexicon") RETURN FALSE.
-	FOR eachKey IN LIST("Accel", "Mass", "Name", "Parts") IF NOT savedData:HASKEY(eachKey) RETURN FALSE.
-	IF savedData["Name"] <> SHIP:NAME OR savedData["Parts"] <> SHIP:PARTS:LENGTH RETURN FALSE.
-	IF savedData["Accel"] <= 0 OR savedData["Mass"] <= 0 RETURN FALSE.
-	SET rotationLastAccel TO savedData["Accel"].
-	SET rotationLastMass TO savedData["Mass"].
-	SET rotationLastRCS TO savedData:HASKEY("RCS") AND savedData["RCS"].		// files saved before this was recorded do not have it
+// TRUE when the steering gains for coasting apply: engines off, above any atmosphere, and not on the ground or in the water.
+FUNCTION steeringIsCoasting {
+	IF THROTTLE > 0 RETURN FALSE.
+	LOCAL shipStatus IS SHIP:STATUS.
+	IF shipStatus = "LANDED" OR shipStatus = "PRELAUNCH" OR shipStatus = "SPLASHED" RETURN FALSE.
+	IF SHIP:BODY:ATM:EXISTS {
+		IF SHIP:ALTITUDE < SHIP:BODY:ATM:HEIGHT RETURN FALSE.
+	}
 	RETURN TRUE.
 }
 
-// The Max Stopping Time to use when the ship has not been measured, or is on the ground: 1 s for stock, 15 s for RealFuels.
+// Sets the pitch, yaw and roll gains of the steering manager's outer (angle to rotation rate) loop for the ship's present situation.
+// While coasting (see steeringIsCoasting): Kp = MIN(1, 1/MAXSTOPPINGTIME) and Ki = 0, so that the ship starts braking early enough to
+// stop on the target. A ship with these gains lags a turning target by about its rotation rate times MAXSTOPPINGTIME, so otherwise
+// (powered flight, atmosphere, on the ground) the kOS defaults, Kp = 1 and Ki = 0.1, are restored. Kd is 0 in both.
+// Call this after changing STEERINGMANAGER:MAXSTOPPINGTIME. loop.ks also calls it whenever steeringIsCoasting changes.
+//		forceDefault - TRUE to restore the kOS default gains whatever the situation
+FUNCTION updateSteeringGains {
+	PARAMETER forceDefault IS FALSE.
+	LOCAL gainP IS 1.
+	LOCAL gainI IS 0.1.
+	IF NOT forceDefault AND steeringIsCoasting() {
+		SET gainP TO MIN(1, 1 / STEERINGMANAGER:MAXSTOPPINGTIME).
+		SET gainI TO 0.
+	}
+	FOR eachLoop IN LIST(STEERINGMANAGER:PITCHPID, STEERINGMANAGER:YAWPID, STEERINGMANAGER:ROLLPID) {
+		IF eachLoop:KP <> gainP OR eachLoop:KI <> gainI OR eachLoop:KD <> 0 {	// leave an unchanged loop alone, this runs at every staging
+			SET eachLoop:KP TO gainP.
+			SET eachLoop:KI TO gainI.
+			SET eachLoop:KD TO 0.
+			eachLoop:RESET().										// drop anything the integral term has built up with the old gains
+		}
+	}
+}
+
+// The Max Stopping Time to use when the turn rate is not known, or the ship is on the ground: 1 s for stock, 15 s for RealFuels.
 FUNCTION defaultStoppingTime {
 	IF isStock() RETURN 1.0.
 	RETURN 15.0.
 }
 
-// Whether the ship may be moved to measure its turn rate when it boots (boolean). It must be above any atmosphere, and
-// either in orbit (ORBITING or ESCAPING) or off the surface and climbing. So the measurement is skipped on the ground, in
-// the water, in an atmosphere, and on a suborbital path while descending.
-FUNCTION canMeasureRotationAtBoot {
-	IF SHIP:BODY:ATM:EXISTS {
-		IF SHIP:ALTITUDE < SHIP:BODY:ATM:HEIGHT RETURN FALSE.
-	}
-	LOCAL shipStatus IS SHIP:STATUS.
-	IF shipStatus = "ORBITING" OR shipStatus = "ESCAPING" RETURN TRUE.
-	IF shipStatus = "LANDED" OR shipStatus = "PRELAUNCH" OR shipStatus = "SPLASHED" RETURN FALSE.
-	RETURN SHIP:VERTICALSPEED > 0.
-}
-
-// Updates STEERINGMANAGER:MAXSTOPPINGTIME and shipInfo["Rotation"] for the ship as it is now.
+// Updates STEERINGMANAGER:MAXSTOPPINGTIME, the steering gains and shipInfo["Rotation"] for the ship as it is now, from the last angular
+// acceleration that was read, rescaled for the ship's present mass. It does not move the ship or wait, so it can run during burns.
 //		shipInfo["Rotation"] is a lexicon of "Accel" (rad/s^2, the slower of pitch and yaw, 0 if unknown), "StoppingTime" (s),
 //		"MaxRate" (rad/s, the rotation rate the steering manager will allow), "TurnTime" (s, for a 180 degree turn, -1 if unknown) and
-//		"Measured" (boolean, whether this call measured the ship, instead of rescaling the last measurement for the ship's present mass) and
-//		"RCS" (boolean, whether RCS was on when the turn rate was last measured; false if it has not been)
-// If the ship is LANDED (or on the pad, where it can't turn freely), the stopping time is the default from defaultStoppingTime (1 s stock, 15 s RealFuels).
-// measure - if TRUE and it is safe to (engines off), actively measure the ship; the controls are moved for several seconds.
-//		updateShipInfo calls this with FALSE, because it runs during burns. With no measurement to go on, the stopping time is left alone.
+//		"RCS" (boolean, whether RCS was on when the acceleration was last read; false if it has not been)
+// If the ship is LANDED (or on the pad, where it can't turn freely), the stopping time is the default from defaultStoppingTime
+// (1 s stock, 15 s RealFuels). With no acceleration to go on, the stopping time is left alone.
 FUNCTION updateStoppingTime {
-	PARAMETER measure IS FALSE.
-	PARAMETER announce IS FALSE.					// if TRUE, print to the terminal that the ship is being measured (don't use while the terminal display is up)
 	LOCAL turnAccel IS 0.
-	LOCAL didMeasure IS FALSE.
-	LOCAL onGround IS SHIP:STATUS = "LANDED" OR SHIP:STATUS = "PRELAUNCH".
-	IF measure AND THROTTLE = 0 AND NOT onGround {
-		LOCAL rcsWasOn IS RCS.								// recorded with the measurement; RCS itself is left as it is
-		IF announce PRINT "Measuring how fast the ship can rotate (about 10 s). The ship will move slightly.".
-		LOCAL measured IS measureRotationAccel().
-		SET turnAccel TO MIN(measured["Pitch"], measured["Yaw"]).
-		IF announce PRINT "Rotation measured: pitch " + ROUND(measured["Pitch"] * CONSTANT:RADTODEG, 3) + ", yaw " + ROUND(measured["Yaw"] * CONSTANT:RADTODEG, 3) + ", roll " + ROUND(measured["Roll"] * CONSTANT:RADTODEG, 3) + " deg/s^2".
-		IF turnAccel > 0 {
-			SET rotationLastAccel TO turnAccel.
-			SET rotationLastMass TO SHIP:MASS.
-			SET rotationLastRCS TO rcsWasOn.
-			SET didMeasure TO TRUE.
-			saveRotationData().
-		}
-	}
-	IF NOT didMeasure AND rotationLastAccel > 0 {
-		// the same torque acting on a moment of inertia that scales with mass (kOS has no suffix for the moment of inertia, so this is an estimate)
-		SET turnAccel TO rotationLastAccel * rotationLastMass / SHIP:MASS.
-	}
-	IF onGround SET STEERINGMANAGER:MAXSTOPPINGTIME TO defaultStoppingTime().
+	// the same torque acting on a moment of inertia that scales with mass (kOS has no suffix for the moment of inertia, so this is an estimate)
+	IF rotationLastAccel > 0 SET turnAccel TO rotationLastAccel * rotationLastMass / SHIP:MASS.
+	IF SHIP:STATUS = "LANDED" OR SHIP:STATUS = "PRELAUNCH" SET STEERINGMANAGER:MAXSTOPPINGTIME TO defaultStoppingTime().
 	ELSE IF turnAccel > 0 SET STEERINGMANAGER:MAXSTOPPINGTIME TO calculateStoppingTime(turnAccel).
+	updateSteeringGains().
 	LOCAL stopTime IS STEERINGMANAGER:MAXSTOPPINGTIME.
 	SET shipInfo["Rotation"] TO LEXICON("Accel", turnAccel, "StoppingTime", stopTime, "MaxRate", turnAccel * stopTime,
-		"TurnTime", turnTimeFor(turnAccel, stopTime), "Measured", didMeasure, "RCS", rotationLastRCS).
+		"TurnTime", turnTimeFor(turnAccel, stopTime), "RCS", rotationLastRCS).
+}
+
+// The angular acceleration (rad/s^2, the slower of pitch and yaw) that the steering manager is working with: its torque divided by the
+// moment of inertia. Each update it limits its pitch and yaw rotation rates to that acceleration * MAXSTOPPINGTIME, so it is read back
+// from those limits. They are only current once the steering has been locked, with the same MAXSTOPPINGTIME, for a physics tick or more.
+// Returns 0 if it can't be read: the steering is not locked, the ship is not coasting (engine gimbals and control surfaces would add
+// torque, see steeringIsCoasting), or it is in time warp on rails.
+FUNCTION steeringRotationAccel {
+	IF NOT STEERINGMANAGER:ENABLED RETURN 0.
+	IF NOT steeringIsCoasting() RETURN 0.
+	IF KUNIVERSE:TIMEWARP:MODE = "RAILS" AND KUNIVERSE:TIMEWARP:WARP > 0 RETURN 0.
+	LOCAL slowerLimit IS MIN(STEERINGMANAGER:PITCHPID:MAXOUTPUT, STEERINGMANAGER:YAWPID:MAXOUTPUT).
+	LOCAL slowerAccel IS slowerLimit / STEERINGMANAGER:MAXSTOPPINGTIME.
+	// a loop that has never run has a huge limit, and a ship with no torque has next to none
+	IF slowerAccel < 1E-6 OR slowerAccel > 1000 RETURN 0.
+	RETURN slowerAccel.
+}
+
+// Takes a new reading of the angular acceleration (rad/s^2) and updates everything that depends on it.
+FUNCTION useRotationAccel {
+	PARAMETER newAccel.
+	SET rotationLastAccel TO newAccel.
+	SET rotationLastMass TO SHIP:MASS.
+	SET rotationLastRCS TO RCS.
+	updateStoppingTime().
+}
+
+// Reads the angular acceleration now and updates the stopping time from it. If the steering is not locked, it is locked to the present
+// facing for half a second and then released (SAS is off for that time), which does not turn the ship. It waits, so don't call it from a
+// trigger. Returns TRUE if the acceleration was read, FALSE if it could not be (see steeringRotationAccel).
+FUNCTION refreshRotationAccel {
+	IF NOT steeringIsCoasting() RETURN FALSE.
+	LOCAL wasLocked IS STEERINGMANAGER:ENABLED.
+	LOCAL oldSAS IS SAS.
+	IF NOT wasLocked {
+		SET SAS TO FALSE.
+		SET rotationHoldDirection TO SHIP:FACING.
+		LOCK STEERING TO rotationHoldDirection.
+	}
+	WAIT 0.5.									// lets the steering manager take in a new lock, stopping time or RCS setting
+	LOCAL newAccel IS steeringRotationAccel().
+	IF NOT wasLocked {
+		UNLOCK STEERING.
+		SET SAS TO oldSAS.
+	}
+	IF newAccel <= 0 RETURN FALSE.
+	useRotationAccel(newAccel).
+	RETURN TRUE.
+}
+
+// Keeps the angular acceleration current while some script has the steering locked. Call it every few seconds (loop.ks does, from a
+// trigger); it never waits or moves the ship. It reads only if the steering was also locked, with the same stopping time, at the last
+// call. The reading is used only if it differs from the expected value by more than a tenth, or RCS has been switched since, so that a
+// stopping time that was set by hand lasts until the ship really changes.
+FUNCTION pollRotationAccel {
+	LOCAL lastStop IS rotationPollStop.
+	SET rotationPollStop TO -1.
+	IF NOT STEERINGMANAGER:ENABLED RETURN.
+	SET rotationPollStop TO STEERINGMANAGER:MAXSTOPPINGTIME.
+	IF lastStop <> rotationPollStop RETURN.
+	LOCAL newAccel IS steeringRotationAccel().
+	IF newAccel <= 0 RETURN.
+	IF rotationLastAccel > 0 AND RCS = rotationLastRCS {
+		LOCAL expectedAccel IS rotationLastAccel * rotationLastMass / SHIP:MASS.
+		IF ABS(newAccel - expectedAccel) <= 0.1 * expectedAccel RETURN.
+	}
+	useRotationAccel(newAccel).
 }
 
 // create and format the Ship Information lexicon.
@@ -653,7 +671,7 @@ FUNCTION updateShipInfo {
 		SET shipInfo["Stage " + stageNumber]["DeltaVPrev"] TO deltaVPrev.
 	}
 	SET shipInfo["CurrentStage"] TO shipInfo["Stage " + (shipInfo["NumberOfStages"] - 1)].
-	updateStoppingTime(FALSE).
+	updateStoppingTime().
 	SET augerList TO SHIP:PARTSTITLEDPATTERN("Auger").
 	SET smelterList TO SHIP:PARTSTITLEDPATTERN("Smelter").
 
@@ -718,8 +736,7 @@ FUNCTION logShipInfo {
 	LOG ",Max Stopping Time," + ROUND(shipInfo["Rotation"]["StoppingTime"], 3) + ",s" TO fileName.
 	LOG ",Max Rotation Rate," + ROUND(shipInfo["Rotation"]["MaxRate"] * CONSTANT:RADTODEG, 4) + ",deg/s" TO fileName.
 	LOG ",180 Degree Turn Time," + ROUND(shipInfo["Rotation"]["TurnTime"], 2) + ",s (-1 is unknown)" TO fileName.
-	LOG ",Measured This Update," + shipInfo["Rotation"]["Measured"] TO fileName.
-	LOG ",RCS On When Measured," + shipInfo["Rotation"]["RCS"] TO fileName.
+	LOG ",RCS On When Read," + shipInfo["Rotation"]["RCS"] TO fileName.
 	LOCAL deltaVLogList IS "".
 	LOCAL deltaVDisplayList IS "".
 	// for each of the stages
