@@ -1826,6 +1826,7 @@ FUNCTION burnLogSample {
 	LOCAL elements IS orbitElementsLexicon(SHIP:ORBIT).
 	LOCAL predicted IS snapshot["Predicted"].
 	LOCAL actualNormal IS VCRS(pos, vel):NORMALIZED.			// from the state, not from inc and LAN (see nodeOrbitSnapshot)
+	LOCAL vectorsNow IS snapshotVectorsNow(snapshot).		// the snapshot's vectors in the raw coordinates of this sample
 
 	RETURN ROUND(TIME:SECONDS, 3) + "," + ROUND(TIME:SECONDS - frame["UT"], 3) + "," + ROUND(maneuverNode:ETA, 3) + "," +
 		ROUND(throttleSetting, 4) + "," + ROUND(AVAILABLETHRUST, 4) + "," + ROUND(MAXTHRUST, 4) + "," + ROUND(SHIP:MASS * 1000, 3) + "," +
@@ -1839,10 +1840,10 @@ FUNCTION burnLogSample {
 		ROUND(VANG(face, dv), 4) + "," + ROUND(steerAngleError, 4) + "," + ROUND(steerRollError, 4) + "," + ROUND(SHIP:ANGULARVEL:MAG, 6) + "," +
 		ROUND(SHIP:ORBIT:INCLINATION, 6) + "," + ROUND(SHIP:ORBIT:LAN, 6) + "," + ROUND(SHIP:ORBIT:ECCENTRICITY, 8) + "," +
 		ROUND(SHIP:ORBIT:SEMIMAJORAXIS, 2) + "," + ROUND(SHIP:ORBIT:TRUEANOMALY, 5) + "," + ROUND(SHIP:ALTITUDE, 2) + "," +
-		ROUND(VANG(actualNormal, snapshot["PredictedNormal"]), 5) + "," + ROUND(elements["inc"] - predicted["inc"], 5) + "," +
+		ROUND(VANG(actualNormal, vectorsNow["PredictedNormal"]), 5) + "," + ROUND(elements["inc"] - predicted["inc"], 5) + "," +
 		ROUND(normalizeAngle180(elements["lan"] - predicted["lan"]), 5) + "," + ROUND(normalizeAngle180(elements["aop"] - predicted["aop"]), 5) + "," +
 		ROUND(elements["ecc"] - predicted["ecc"], 8) + "," + ROUND(elements["sma"] - predicted["sma"], 2) + "," +
-		ROUND(planeCrossingAngle(snapshot["OldNormal"], actualNormal, snapshot["NodePosition"], snapshot["NodeVelocity"]), 5).
+		ROUND(planeCrossingAngle(vectorsNow["OldNormal"], actualNormal, vectorsNow["NodePosition"], vectorsNow["NodeVelocity"]), 5).
 }
 
 // Burn Log Flush

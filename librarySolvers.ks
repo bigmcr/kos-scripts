@@ -25,8 +25,10 @@
 //   tilt  - the thrust is tilted from the remaining delta V direction toward the local vertical (radians,
 //           in the plane of that direction and the vertical).
 //   tilt2 - the thrust is also tilted sideways, out of that plane (radians).
-// The shift is roughly 9E-6 * dV * burn time for the burns that were flown (about 7 s for a 3000 m/s,
-// 250 s burn), the tilt is a fraction of a degree to about one degree.
+// The fit starts from the shift that puts the delta V weighted mean time of the thrust at the node, which accounts
+// for the stages. Gravity moves the solved shift from there: usually by a few seconds, about 11 s at most in the
+// flown burns. The shift is a few seconds for a burn on one stage and has been -13 to +41 s for staged burns. The
+// tilt is usually a fraction of a degree to about one degree.
 //
 // The model follows the burn control that Exec uses: steer at the remaining delta V (held below 1 m/s),
 // full throttle, a proportional taper over the last taperTime seconds, and the burn ends when the remaining
@@ -172,13 +174,16 @@ FUNCTION burnSolveSpec {
 	LOCAL totalDeltaV IS burnVector:MAG.
 	LOCAL halfBurn IS burnTime(startMass, flowRate, totalDeltaV / 2, exhaustSpeed).
 	LOCAL totalBurn IS burnTime(startMass, flowRate, totalDeltaV, exhaustSpeed).
+	LOCAL centroidTime IS 0.											// s from the first thrust, see stagedBurnTimes
 	LOCAL stageList IS LIST().
 	IF options:HASKEY("stages") {
 		SET stageList TO options["stages"].
 		LOCAL times IS stagedBurnTimes(stageList, totalDeltaV).
 		SET totalBurn TO times[0].
 		SET halfBurn TO times[1].
+		SET centroidTime TO times[2].
 	} ELSE {
+		IF totalDeltaV > 0 SET centroidTime TO startMass / flowRate - exhaustSpeed * totalBurn / totalDeltaV.
 		// one stage with all the propellant that the burn could need
 		stageList:ADD(LEXICON("thrust", burnThrust, "flowRate", flowRate, "wetMass", startMass, "propellant", 1E12, "gap", 0,
 								"throttleable", TRUE, "minThrottle", 0)).
@@ -205,8 +210,7 @@ FUNCTION burnSolveSpec {
 		"nodeEnergy", targetVelocity:SQRMAGNITUDE / 2 - mu / nodePosition:MAG,		// specific orbital energy of the node's orbit (J/kg)
 		"initial", nodeBurnInitial@,											// the delegates of the node burn model (see simulateTrajectory)
 		"control", nodeBurnControl@,
-		"residual", nodeBurnResidual@,
-		"shiftGuess", 9E-6 * totalDeltaV * totalBurn).							// from the flown burns: shift (s) = 9E-6 * dV (m/s) * burn time (s)
+		"residual", nodeBurnResidual@).
 
 	// the longest step: 2 s, longer for a long burn (see the option "step")
 	LOCAL orbitTimeScale IS SQRT(nodePosition:MAG ^ 3 / mu).
@@ -220,6 +224,8 @@ FUNCTION burnSolveSpec {
 		IF options:HASKEY(optionName) spec:ADD(optionName, options[optionName]).
 		ELSE spec:ADD(optionName, defaults[optionName]).
 	}
+	// where the fit starts: the shift that puts the delta V weighted mean time of the thrust at the node
+	spec:ADD("shiftGuess", spec["ignitionLead"] - spec["ignitionDelay"] - centroidTime).
 	IF NOT options:HASKEY("stages") {
 		SET stageList[0]["throttleable"] TO spec["throttleable"].
 		SET stageList[0]["minThrottle"] TO spec["minThrottle"].
@@ -292,7 +298,8 @@ FUNCTION burnStageList {
 // Passed the following
 //			stageList (list of lexicons, see burnStageList)
 //			deltaV (scalar, m/s)
-// Returns a LIST of the total time (s) and the time (s) at which half of the delta V has been delivered, both from the first thrust
+// Returns a LIST of the total time (s), the time (s) at which half of the delta V has been delivered, and the delta V weighted
+//		mean time (s) of the thrust (the centroid of the burn), all from the first thrust
 FUNCTION stagedBurnTimes {
 	PARAMETER stageList.
 	PARAMETER deltaV.
@@ -300,6 +307,7 @@ FUNCTION stagedBurnTimes {
 	LOCAL elapsed IS 0.
 	LOCAL deltaVDone IS 0.
 	LOCAL halfTime IS -1.
+	LOCAL weightedTime IS 0.											// the time integrated over the delta V (m)
 	FOR eachStage IN stageList {
 		IF deltaVDone >= deltaV BREAK.
 		LOCAL exhaustSpeed IS eachStage["thrust"] / eachStage["flowRate"].
@@ -309,11 +317,16 @@ FUNCTION stagedBurnTimes {
 		IF halfTime < 0 AND deltaVDone + deltaVStage >= deltaV / 2 {
 			SET halfTime TO elapsed + burnTime(eachStage["wetMass"], eachStage["flowRate"], deltaV / 2 - deltaVDone, exhaustSpeed).
 		}
-		SET elapsed TO elapsed + burnTime(eachStage["wetMass"], eachStage["flowRate"], deltaVStage, exhaustSpeed).
+		LOCAL stageDuration IS burnTime(eachStage["wetMass"], eachStage["flowRate"], deltaVStage, exhaustSpeed).
+		// the exact integral for this stage, with constant thrust and mass flow
+		SET weightedTime TO weightedTime + deltaVStage * (elapsed + eachStage["wetMass"] / eachStage["flowRate"]) - exhaustSpeed * stageDuration.
+		SET elapsed TO elapsed + stageDuration.
 		SET deltaVDone TO deltaVDone + deltaVStage.
 	}
 	IF halfTime < 0 SET halfTime TO elapsed.
-	RETURN LIST(elapsed, halfTime).
+	LOCAL centroidTime IS halfTime.
+	IF deltaVDone > 0 SET centroidTime TO weightedTime / deltaVDone.
+	RETURN LIST(elapsed, halfTime, centroidTime).
 }
 
 // ============================================================================
@@ -848,7 +861,7 @@ FUNCTION fitTrajectory {
 }
 
 // Finds the ignition shift and the two tilts that put the simulated node burn on the predicted orbit (fitTrajectory on the node burn
-// model). It starts from the shift that the flown burns suggest and no tilt. It has converged when a move is smaller than 0.05 s
+// model). It starts from the spec's "shiftGuess" (see burnSolveSpec) and no tilt. It has converged when a move is smaller than 0.05 s
 // and 0.03 degrees, or the miss squared is below costTolerance.
 // If it has not converged after the planned iterations and there are still spareTime seconds before the ignition, it carries on
 // for up to as many iterations again, checking before each one. Whatever happens, it returns the best parameters found.
@@ -1771,6 +1784,55 @@ FUNCTION nodePatch {
 	RETURN LEXICON("Orbit", patch, "Body", patch:BODY, "Start", patchStart, "End", endTime).
 }
 
+// Inertial Axes
+// Three unit vectors that stay put among the stars, in the raw coordinates of this moment. The raw axes turn with the body while
+// the ship is low over it (under 100 km at Kerbin), so a raw vector that is kept while the ship climbs or descends through that
+// region is held by its components along these.
+// Passed the following
+//			central body (body)
+// Returns a list of three vectors: toward the solar prime meridian, along the body's axis, and across both
+FUNCTION inertialAxes {
+	PARAMETER centralBody.
+	LOCAL axisY IS centralBody:ANGULARVEL:NORMALIZED.
+	LOCAL axisX IS VXCL(axisY, SOLARPRIMEVECTOR):NORMALIZED.
+	RETURN LIST(axisX, axisY, VCRS(axisX, axisY)).
+}
+
+// Components Along Axes
+// A raw vector as its components along inertialAxes, which stay the same however the raw axes turn (and so can be saved), and
+// back to raw coordinates.
+// Passed the following
+//			raw vector (vector), or its components (vector) for vectorFromAxes
+//			axes (list, from inertialAxes at the moment that the raw vector is for)
+// Returns a vector
+FUNCTION componentsAlongAxes {
+	PARAMETER rawVector.
+	PARAMETER axisList.
+	RETURN V(VDOT(rawVector, axisList[0]), VDOT(rawVector, axisList[1]), VDOT(rawVector, axisList[2])).
+}
+FUNCTION vectorFromAxes {
+	PARAMETER components.
+	PARAMETER axisList.
+	RETURN axisList[0] * components:X + axisList[1] * components:Y + axisList[2] * components:Z.
+}
+
+// Snapshot Vectors Now
+// The vectors of a node orbit snapshot in the raw coordinates of this moment, for comparing with the ship's state now. The
+// snapshot holds them in the raw coordinates of when it was taken.
+// Passed the following
+//			snapshot (lexicon, from nodeOrbitSnapshot)
+// Returns a lexicon of "OldNormal", "PredictedNormal", "NodePosition" and "NodeVelocity" (vectors, raw)
+FUNCTION snapshotVectorsNow {
+	PARAMETER snapshot.
+	LOCAL thenAxes IS snapshot["Axes"].
+	LOCAL nowAxes IS inertialAxes(snapshot["Body"]).
+	LOCAL vectorsNow IS LEXICON().
+	FOR keyName IN LIST("OldNormal", "PredictedNormal", "NodePosition", "NodeVelocity") {
+		vectorsNow:ADD(keyName, vectorFromAxes(componentsAlongAxes(snapshot[keyName], thenAxes), nowAxes)).
+	}
+	RETURN vectorsNow.
+}
+
 // Node Orbit Snapshot
 // Records the orbit that the ship is in at the node, the orbit that the maneuver node predicts, and where the node is. Call it before the
 // burn, and give the result to nodeOrbitComparison after the burn. When the node is on a later patch (around another body), everything
@@ -1781,6 +1843,7 @@ FUNCTION nodePatch {
 //		orbit), "Old" and "Predicted"
 //		(orbitElementsLexicon), "OldNormal" and "PredictedNormal" (unit vectors, the normals of the old and the predicted orbit planes),
 //		"NodePosition" and "NodeVelocity" (vectors, raw, body-relative position and orbital velocity on that patch at the node),
+//		"Axes" (inertialAxes when the snapshot was taken: the vectors above are raw as of then, see snapshotVectorsNow),
 //		"PatchStart" and "PatchEnd" (UT in s of the sphere of influence changes around the node's patch), and
 //		"StateError" (scalar, how far the position and velocity at the node are from agreeing with the energy of the patch, as a fraction
 //		of that energy. About 1E-5 or less when the state is right, and large if the position or velocity is relative to the wrong body.
@@ -1818,7 +1881,8 @@ FUNCTION nodeOrbitSnapshot {
 					"OldNormal", VCRS(nodePosition, nodeVelocity):NORMALIZED,
 					"PredictedNormal", VCRS(nodePosition, nodeVelocity + maneuverNode:DELTAV):NORMALIZED,
 					"NodePosition", nodePosition,
-					"NodeVelocity", nodeVelocity).
+					"NodeVelocity", nodeVelocity,
+					"Axes", inertialAxes(patchBody)).
 }
 
 // Empty Orbit Snapshot
@@ -1839,7 +1903,8 @@ FUNCTION emptyOrbitSnapshot {
 					"OldNormal", V(0, 0, 0),
 					"PredictedNormal", V(0, 0, 0),
 					"NodePosition", V(0, 0, 0),
-					"NodeVelocity", V(0, 0, 0)).
+					"NodeVelocity", V(0, 0, 0),
+					"Axes", LIST(V(1, 0, 0), V(0, 1, 0), V(0, 0, 1))).
 }
 
 // Burn Snapshot Error
@@ -1880,7 +1945,7 @@ FUNCTION burnSnapshotError {
 //     a flown one went from 229 m to 172 m, and when this limit was 100 m that result was refused, though it was the better of the two),
 //   - the shift is under maxShiftFraction of the planned burn time, both tilts are under maxTilt (rad), and none of them is huge,
 //   - the simulated burn time is within burnTimeTolerance (a fraction) plus 5 s of the planned burn time.
-// Flown burns had misses of 16 to 197 m (3000 to 5400 m at the guess), shifts of 1 to 7 s in 130 to 220 s burns (0.7 to 3 percent) and
+// Flown burns had misses of 16 to 197 m (3000 to 5400 m at an earlier starting guess), shifts of 1 to 7 s in 130 to 220 s burns (0.7 to 3 percent) and
 // tilts of 0.007 to 0.014 rad.
 // Passed the following
 //			solution (lexicon, from solveBurnCorrection)
@@ -1951,15 +2016,16 @@ FUNCTION nodeOrbitComparison {
 	PARAMETER snapshot.
 	LOCAL centralBody IS snapshot["Body"].
 	LOCAL actual IS orbitElementsLexicon(SHIP:ORBIT).
-	LOCAL oldNormal IS snapshot["OldNormal"].
-	LOCAL predNormal IS snapshot["PredictedNormal"].
+	LOCAL vectorsNow IS snapshotVectorsNow(snapshot).
+	LOCAL oldNormal IS vectorsNow["OldNormal"].
+	LOCAL predNormal IS vectorsNow["PredictedNormal"].
 	LOCAL actualNormal IS VCRS(-SHIP:BODY:POSITION, SHIP:VELOCITY:ORBIT):NORMALIZED.
-	LOCAL actualCrossing IS planeCrossingAngle(oldNormal, actualNormal, snapshot["NodePosition"], snapshot["NodeVelocity"]).
+	LOCAL actualCrossing IS planeCrossingAngle(oldNormal, actualNormal, vectorsNow["NodePosition"], vectorsNow["NodeVelocity"]).
 	RETURN LEXICON("Predicted", snapshot["Predicted"],
 					"Actual", actual,
 					"Old", snapshot["Old"],
 					"PlaneAngle", VANG(predNormal, actualNormal),
-					"PredictedCrossing", planeCrossingAngle(oldNormal, predNormal, snapshot["NodePosition"], snapshot["NodeVelocity"]),
+					"PredictedCrossing", planeCrossingAngle(oldNormal, predNormal, vectorsNow["NodePosition"], vectorsNow["NodeVelocity"]),
 					"ActualCrossing", actualCrossing,
 					"ActualCrossingTime", actualCrossing * snapshot["Period"] / 360,
 					"NodeUT", snapshot["NodeUT"]).

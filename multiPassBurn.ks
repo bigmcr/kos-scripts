@@ -17,7 +17,8 @@
 // in the shadow together, and only the length of the burns matters), and the limits of the schedule.
 //
 // The plan is also saved on the ship's own drive (1:multiPassBurn.json: the target's time, position and velocity, the settings, and the
-// passes). That is what a replan reads, and there is no flag to ask for one: unless full search is TRUE, the script replans when there is a valid saved plan (the file reads,
+// passes; the position and velocity as components along inertialAxes, since the raw axes turn while the ship is low over the
+// body). That is what a replan reads, and there is no flag to ask for one: unless full search is TRUE, the script replans when there is a valid saved plan (the file reads,
 // is for this ship and body, its final burn is still ahead) that goes with the flight plan (no nodes at all, or the last node is at the
 // time of the plan's last pass). Otherwise it plans from the last node, with the full search. A replan takes the target from the file,
 // works out from the ship's real orbit what is left to burn (so the error of the pass that was flown is absorbed), and only
@@ -60,6 +61,7 @@ LOCAL targetUT IS 0.
 LOCAL targetPosition IS V(0, 0, 0).											// P
 LOCAL targetVelocity IS V(0, 0, 0).											// the velocity wanted after the final burn
 LOCAL firstVelocity IS V(0, 0, 0).											// the velocity at P on the ship's orbit now
+LOCAL targetAxes IS LIST().													// inertialAxes at the moment that P and the target velocity are raw for
 LOCAL firstPassUT IS 0.														// the first time at or after the earliest start that the ship is at P
 LOCAL periodNow IS 0.
 LOCAL context IS LEXICON().
@@ -101,8 +103,14 @@ IF planError = "None" AND replan {
 		}
 		SET freshPlan TO FALSE.
 		SET targetUT TO savedPlan["targetUT"].
+		SET targetAxes TO inertialAxes(centralBody).
 		SET targetPosition TO ppassVector(savedPlan["targetPosition"]).
 		SET targetVelocity TO ppassVector(savedPlan["targetVelocity"]).
+		// (a version 1 plan has them in the raw coordinates of when it was made, which are used as they are)
+		IF savedPlan["version"] >= 2 {
+			SET targetPosition TO vectorFromAxes(targetPosition, targetAxes).
+			SET targetVelocity TO vectorFromAxes(targetVelocity, targetAxes).
+		}
 		IF lowestAltitude < 0 SET lowestAltitude TO savedPlan["lowestAltitude"].
 		IF maxSpan <= 0 SET maxSpan TO savedPlan["maxSpan"].
 		FOR savedPass IN savedPlan["passes"] {
@@ -128,6 +136,7 @@ IF planError = "None" AND NOT replan {
 	ELSE IF targetSnapshot["StateError"] > 0.001 SET planError TO "The position and velocity at the node do not agree with its orbit".
 	IF planError = "None" {
 		SET targetUT TO targetSnapshot["NodeUT"].
+		SET targetAxes TO targetSnapshot["Axes"].
 		SET targetPosition TO targetSnapshot["NodePosition"].
 		SET firstVelocity TO targetSnapshot["NodeVelocity"].
 		SET targetVelocity TO firstVelocity + lastNode:DELTAV.
@@ -360,7 +369,7 @@ IF planError = "None" {
 				SET accepted TO TRUE.
 				SET planMessage TO candidate["count"] + " passes planned, " + ROUND(context["total"], 1) + " m/s in all, first in " + timeToString(candidate["times"][0] - nowUT).
 				PRINT "Plan " + (chosenIndex + 1) + " is in the flight plan:".
-					ppassSavePlan(planPath, savedPlan, replan, nowUT, targetUT, targetPosition, targetVelocity, lowestAltitude, maxSpan, context["total"], candidate).
+					ppassSavePlan(planPath, savedPlan, replan, nowUT, targetUT, targetPosition, targetVelocity, targetAxes, lowestAltitude, maxSpan, context["total"], candidate).
 				FROM {LOCAL index IS 0.} UNTIL index >= candidate["count"] STEP {SET index TO index + 1.} DO {
 					PRINT "  " + (index + 1) + ": in " + timeToString(candidate["times"][index] - nowUT) + ", " + ROUND(candidate["pieces"][index], 1) + " m/s, burn " + timeToString(candidate["burns"][index]).
 				}
@@ -414,7 +423,7 @@ FUNCTION ppassPlanError {
 	}
 	IF NOT savedData["passes"]:ISTYPE("List") RETURN "The saved plan has no passes".
 	IF savedData["passes"]:LENGTH = 0 RETURN "The saved plan has no passes".
-	IF savedData["version"] <> 1 RETURN "The saved plan is of a version that this script does not know".
+	IF savedData["version"] <> 1 AND savedData["version"] <> 2 RETURN "The saved plan is of a version that this script does not know".
 	IF savedData["ship"] <> SHIP:NAME RETURN "The saved plan is for " + savedData["ship"].
 	IF savedData["body"] <> SHIP:BODY:NAME RETURN "The saved plan is around " + savedData["body"].
 	IF savedData["targetUT"] <= TIME:SECONDS RETURN "The final burn of the saved plan is in the past".
@@ -425,7 +434,8 @@ FUNCTION ppassPlanError {
 // the passes are the ones that are in the flight plan now.
 // Passed the following
 //			file path, the plan that was read (empty unless replanning), whether this is a replan, now (UT), the target's time, position and
-//			velocity, the lowest altitude (m), the longest span (s), the delta V of the plan (m/s), the plan (from ppassBuild)
+//			velocity (raw), the inertialAxes that those two are raw for, the lowest altitude (m), the longest span (s), the delta V of the
+//			plan (m/s), the plan (from ppassBuild)
 FUNCTION ppassSavePlan {
 	PARAMETER filePath.
 	PARAMETER oldPlan.
@@ -434,6 +444,7 @@ FUNCTION ppassSavePlan {
 	PARAMETER finalTime.
 	PARAMETER finalPosition.
 	PARAMETER finalVelocity.
+	PARAMETER finalAxes.
 	PARAMETER altitudeLimit.
 	PARAMETER spanLimit.
 	PARAMETER planDv.
@@ -445,14 +456,14 @@ FUNCTION ppassSavePlan {
 	LOCAL revisionNumber IS 0.
 	IF isReplan SET revisionNumber TO oldPlan["revision"] + 1.
 	LOCAL data IS LEXICON(
-		"version", 1,
+		"version", 2,
 		"ship", SHIP:NAME,
 		"body", SHIP:BODY:NAME,
 		"createdUT", nowTime,
 		"revision", revisionNumber,
 		"targetUT", finalTime,
-		"targetPosition", ppassList(finalPosition),
-		"targetVelocity", ppassList(finalVelocity),
+		"targetPosition", ppassList(componentsAlongAxes(finalPosition, finalAxes)),
+		"targetVelocity", ppassList(componentsAlongAxes(finalVelocity, finalAxes)),
 		"lowestAltitude", altitudeLimit,
 		"maxSpan", spanLimit,
 		"totalDv", planDv,
