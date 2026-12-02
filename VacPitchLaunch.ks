@@ -70,7 +70,7 @@ WHEN PERIAPSIS > 0 AND physicsWarpPerm THEN {
 
 LOCAL modeStartYaw TO launchAzimuth.
 
-IF connectionToKSC() LOG "Time,Mode,Stage,Mass (kg),Actual Pitch (deg),Prograde Pitch (deg),Pitch Value (deg),Horizontal Speed (m/s),Current Accel (m/s^2),Centripital Accel (m/s^2),Altitude (m),Local g (m/s^2),Vertical Accel Req'd (m/s^2),Required Pitch (deg),Vertical Speed (m/s)" TO "0:pitchCalcs.csv".
+IF connectionToKSC() LOG "Time,Mode,Stage,Mass (kg),Actual Pitch (deg),Prograde Pitch (deg),Pitch Value (deg),Horizontal Speed (m/s),Current Accel (m/s^2),Centripital Accel (m/s^2),Altitude (m),Local g (m/s^2),Vertical Accel Req'd (m/s^2),Required Pitch (deg),Vertical Speed (m/s)" TO "0:Logs/pitchCalcs.csv".
 
 // whenever the mode changes, initialize things for the new mode.
 ON mode {
@@ -146,7 +146,7 @@ UNTIL mode > 6 {
 	IF accelRatios > SIN(85) SET accelRatios TO SIN(85).
 	IF accelRatios < 0 SET accelRatios TO 0.
 	IF connectionToKSC() LOG MISSIONTIME + "," + mode + "," + (shipInfo["NumberOfStages"] - 1) + "," + SHIP:MASS*1000 + "," + (90 - vang(SHIP:UP:VECTOR, SHIP:FACING:FOREVECTOR)) + "," + (90 - vang(SHIP:UP:VECTOR, SHIP:VELOCITY:SURFACE)) + "," + pitchValue + "," + GROUNDSPEED + "," +
-			shipInfo["Current"]["Accel"] + "," + centripitalAccel + "," + ALTITUDE + "," + local_g + "," + requiredVerticalAccel + "," + ARCSIN(accelRatios) + "," + VERTICALSPEED TO "0:pitchCalcs.csv".
+			shipInfo["Current"]["Accel"] + "," + centripitalAccel + "," + ALTITUDE + "," + local_g + "," + requiredVerticalAccel + "," + ARCSIN(accelRatios) + "," + VERTICALSPEED TO "0:Logs/pitchCalcs.csv".
 	engineInfo(0, 20, TRUE).
 	// Prelaunch - stage the LF engines
 	IF mode = 0 {
@@ -238,7 +238,7 @@ UNTIL mode > 6 {
 			SET mode to 7.
 		}
 	}
-//	logPID(PITCH_PID, "0:PITCH_PID.csv", TRUE).
+//	logPID(PITCH_PID, "0:Logs/PITCH_PID.csv", TRUE).
 }
 SET globalThrottle TO 0.0.
 

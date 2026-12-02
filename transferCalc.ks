@@ -77,7 +77,7 @@ IF destinationName = "Default" {
 
 // With debug on (a global from library.ks), each step's results go to one CSV on the archive: the coarse
 // grid first, then Section,Name,Value rows (held back until the grid is written).
-GLOBAL transferGridFile IS "0:transferCalc porkchop.csv".
+GLOBAL transferGridFile IS "0:Logs/transferCalc porkchop.csv".
 GLOBAL transferGridWritten IS FALSE.
 GLOBAL transferPendingLog IS LIST().
 // Real-world seconds each stage took (markTime), printed at the end and logged as "Timing" rows.

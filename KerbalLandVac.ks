@@ -60,7 +60,7 @@ LOCAL sideSpeedVecDraw IS VECDRAW(V(0,0,0), V(0,0,0), GREEN, "Side Speed", 1.0, 
 LOCAL gravityAccel TO 0.
 LOCAL effectiveAccel TO 0.
 LOCAL minTimeToStop TO 0.
-LOCAL logFileName IS "0:KerbalLandVac.csv".
+LOCAL logFileName IS "0:Logs/KerbalLandVac.csv".
 LOCAL slopeInfo IS LEXICON().
 LOCAL downslopeDirection IS 0.
 LOCAL sideDirection IS 0.

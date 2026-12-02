@@ -63,8 +63,8 @@ UNTIL ALTITUDE < 20000 AND SHIP:VELOCITY:SURFACE:MAG < 1000 {
 	SET SHIP:CONTROL:ROLL TO -rollTorquePID:Update(time:seconds, rollVelocity).
 	printPID(rollTorquePID, "Roll Torque", 0, 2).
 	printPID(rollVelocityPID, "Roll Velocity", 20, 2).
-	IF connectionToKSC() logPID(rollTorquePID, "0:logs/rollTorquePID.csv", TRUE).
-	IF connectionToKSC() logPID(rollVelocityPID, "0:logs/rollVelocityPID.csv", TRUE).
+	IF connectionToKSC() logPID(rollTorquePID, "0:Logs/rollTorquePID.csv", TRUE).
+	IF connectionToKSC() logPID(rollVelocityPID, "0:Logs/rollVelocityPID.csv", TRUE).
 	PRINT "Logged " + COUNT + " data sets." AT (0, 1).
 	WAIT 0.
 	SET COUNT TO COUNT + 1.

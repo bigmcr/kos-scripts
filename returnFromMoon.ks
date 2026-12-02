@@ -111,7 +111,7 @@ IF adjustWithHeuristics {
   LOCAL apoHillclimb IS hillClimb(apoOfTransferTrajectory@,   // Delegate, see function above.
                                   NEXTNODE:ETA,               // Initial Guess
                                   SHIP:ORBIT:PERIOD / 10,     // Initial Step Size
-                                  CHOOSE "0:HillClimbTime.csv" IF printingAllowed ELSE "",      // LogFile path
+                                  CHOOSE "0:Logs/HillClimbTime.csv" IF printingAllowed ELSE "",      // LogFile path
                                   100,                        // Maximum iteration number
                                   15,                         // Ratio of smallest step size to initial step size (negative power of 2)
                                   SHIP:ORBIT:PERIOD,          // Cyclical Period
@@ -120,7 +120,7 @@ IF adjustWithHeuristics {
   LOCAL periHillclimb IS hillClimb(periOfTransferTrajectory@,  // Delegate, see function above.
                          NEXTNODE:PROGRADE,          // Initial Guess
                          NEXTNODE:PROGRADE / 20,     // Initial Step Size
-                         CHOOSE "0:HillClimbPrograde.csv" IF printingAllowed ELSE "",  // LogFile path
+                         CHOOSE "0:Logs/HillClimbPrograde.csv" IF printingAllowed ELSE "",  // LogFile path
                          100,                        // Maximum iteration number
                          15,                         // Ratio of smallest step size to initial step size (negative power of 2)
                          -1,                         // Cyclical Period

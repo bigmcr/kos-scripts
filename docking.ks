@@ -256,7 +256,7 @@ FUNCTION getTargetBoxFront {
     RETURN MAX(0, -limits[0][0]).
 }
 
-LOCAL logPath IS "0:/cascaded3dLog.csv".
+LOCAL logPath IS "0:Logs/cascaded3dLog.csv".
 LOCAL scriptStartTime IS TIME:SECONDS.
 LOCAL currentStageLabel IS "".
 LOCAL escapeChar IS CHAR(27).
@@ -291,7 +291,7 @@ FUNCTION startLogFile {
 //   None.
 // Side Effects:
 //   Appends one row of all six axis PIDLoops' internal state to
-//   "0:/multiplePIDLoopLog.csv" (via logPIDMultiple(), from library.ks),
+//   "0:Logs/multiplePIDLoopLog.csv" (via logPIDMultiple(), from library.ks),
 //   and appends one row of relative velocity, position, and RCS effort
 //   to logPath.
 FUNCTION logRow {
@@ -305,7 +305,7 @@ FUNCTION logRow {
 						   "Position X", positionPIDLoop[0]["PID"],
 						   "Position Y", positionPIDLoop[1]["PID"],
 						   "Position Z", positionPIDLoop[2]["PID"]),
-				   "0:/multiplePIDLoopLog.csv",
+				   "0:Logs/multiplePIDLoopLog.csv",
 				   FALSE,
 				   LEXICON("labelRow", "Position X,Position Y,Position Z,Velocity X,Velocity Y,Velocity Z",
 						   "valueRow", "m,m,m,m/s,m/s,m/s",

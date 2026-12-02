@@ -16,7 +16,7 @@ FOR number IN RANGE(0, vectorCount, 1) {
   vecDraws:ADD(VECDRAW(V(0, 0, 0), V(0, 0, 0),   BLUE, "", 1, TRUE)).
 }
 
-LOCAL logFileName2 IS "0:absolutePositionAndVelocityData.csv".
+LOCAL logFileName2 IS "0:Logs/absolutePositionAndVelocityData.csv".
 IF EXISTS(logFileName2) DELETEPATH(logFileName2).
 
 PRINT "Logging all position and velocity data".

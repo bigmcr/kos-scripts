@@ -594,7 +594,7 @@ FUNCTION createCommandList {
 		// Recalculate the staging information for the ship, and log it to a file
 		// pause briefly to allow operator to see info on the screen.
 		PARAMETER includeResources IS FALSE.
-		PARAMETER logFileName IS "0:" + SHIP:NAME + " Info Stage " + STAGE:NUMBER + ".csv".
+		PARAMETER logFileName IS "0:Logs/" + SHIP:NAME + " Info Stage " + STAGE:NUMBER + ".csv".
 		IF includeResources:TYPENAME = "Boolean" AND logFileName:TYPENAME = "STRING" {
 			updateShipInfo().
 			IF connectionToKSC() {
@@ -607,7 +607,7 @@ FUNCTION createCommandList {
 		})).
 	possibleCommands:ADD("shipInfo", LEXICON("PossibleArgs", 2, "RequiredArgs", 0, "Delegate", {
 		PARAMETER includeResources IS FALSE.
-		PARAMETER logFileName IS "0:" + SHIP:NAME + " Info Stage " + STAGE:NUMBER + ".csv".
+		PARAMETER logFileName IS "0:Logs/" + SHIP:NAME + " Info Stage " + STAGE:NUMBER + ".csv".
 		RETURN possibleCommands["stageInfo"]["Delegate"](includeResources, logFileName). 
 		})).
 
@@ -628,12 +628,12 @@ FUNCTION createCommandList {
 		PARAMETER logFileName IS "Bodies.csv".
 		// Create and log to a file on the archive a list of all bodies and their properties.
 		IF connectionToKSC() {
-			LOG "Name,Description,Mass,Radius,Rotation Period,MU,SOI Radius" TO "0:" + logFileName.
+			LOG "Name,Description,Mass,Radius,Rotation Period,MU,SOI Radius" TO "0:Logs/" + logFileName.
 			FOR bod in bodList {
-				IF (bod:NAME = "Sun" OR bod:NAME = "Kerbol") {LOG bod:NAME + "," + bod:DESCRIPTION:REPLACE(",","") + "," + bod:MASS + "," + bod:RADIUS + "," + bod:ROTATIONPERIOD + "," + bod:MU + ",infinite" TO "0:" + logFileName.}
-				ELSE LOG bod:NAME + "," + bod:DESCRIPTION:REPLACE(",","") + "," + bod:MASS + "," + bod:RADIUS + "," + bod:ROTATIONPERIOD + "," + bod:MU + "," + bod:SOIRADIUS TO "0:" + logFileName.
+				IF (bod:NAME = "Sun" OR bod:NAME = "Kerbol") {LOG bod:NAME + "," + bod:DESCRIPTION:REPLACE(",","") + "," + bod:MASS + "," + bod:RADIUS + "," + bod:ROTATIONPERIOD + "," + bod:MU + ",infinite" TO "0:Logs/" + logFileName.}
+				ELSE LOG bod:NAME + "," + bod:DESCRIPTION:REPLACE(",","") + "," + bod:MASS + "," + bod:RADIUS + "," + bod:ROTATIONPERIOD + "," + bod:MU + "," + bod:SOIRADIUS TO "0:Logs/" + logFileName.
 			}
-			RETURN "0:" + logFileName + " file created!".
+			RETURN "0:Logs/" + logFileName + " file created!".
 		}
 		RETURN "No connection to KSC, so no list created".
 		})).
@@ -712,7 +712,7 @@ FUNCTION logWorldInfo {
 		LOCAL message IS "".
 		LOCAL fileName IS "BodyInfo.csv".
 		IF NOT connectionToKSC() RETURN.
-		SET fileName TO "0:" + fileName.
+		SET fileName TO "0:Logs/" + fileName.
 		IF EXISTS(fileName) DELETEPATH(fileName).
 		SET message TO message + "Body Name," + SHIP:BODY:NAME + "" + CHAR(10).
 		SET message TO message + "Body Description," + SHIP:BODY:DESCRIPTION + "" + CHAR(10).

@@ -120,7 +120,7 @@ FUNCTION advanceMode {
 
 SET globalThrottle TO 1.
 
-LOCAL logFileName IS "0:precision.csv".
+LOCAL logFileName IS "0:Logs/precision.csv".
 IF connectionToKSC() {
 	IF EXISTS(logFileName) DELETEPATH(logFileName).
 	LOG "Initial Velocity X (Horizontal),v_x_i," + hSpeed + ",m/s" TO logFileName.
@@ -226,8 +226,8 @@ UNTIL mode > 4 {
 			advanceMode().
 		}
 	}
-	logPID(T_PID_Accel, "0:T_PID_Accel logfile.csv", TRUE).
-	logPID(T_PID_Vel,   "0:T_PID_Vel logfile.csv", TRUE).
+	logPID(T_PID_Accel, "0:Logs/T_PID_Accel logfile.csv", TRUE).
+	logPID(T_PID_Vel,   "0:Logs/T_PID_Vel logfile.csv", TRUE).
 	// Mode 1 - Suicide burn to the ground
 	IF mode = 1 {
 		SET globalThrottle TO 0.

@@ -548,7 +548,7 @@ IF errorCode = "None" {
 		SET logMe[11] TO logMe[11] + "m/s,".
 		SET logMe[12] TO logMe[12] + "s,".
 		FOR message IN logMe {
-			LOG message TO "0:Maneuver.csv".
+			LOG message TO "0:Logs/Maneuver.csv".
 		}
 	}
 
@@ -747,7 +747,7 @@ IF errorCode = "None" {
 	executeStop().													// notices a node that is gone, which the log reads below
 	// Burn motion log, for analysing how the ship moves during the burn (see burnFrame in library.ks for the frame used)
 	LOCAL burnLogging IS connectionToKSC() AND NOT abortRequested.			// no burn log for a script that was aborted before the burn
-	LOCAL burnLogFile IS "0:BurnLog.csv".								// the same file every run: the log of the last run is replaced
+	LOCAL burnLogFile IS "0:Logs/BurnLog.csv".								// the same file every run: the log of the last run is replaced
 	IF burnLogging AND EXISTS(burnLogFile) DELETEPATH(burnLogFile).
 	LOCAL burnLogInterval IS 0.1.										// minimum time between samples (s)
 	LOCAL postBurnLogTime IS 3.											// how long to keep logging after the throttle is cut (s)
@@ -1016,7 +1016,7 @@ IF errorCode = "None" {
 		logMe:ADD("dV left in ship," + deltaVInShip + ",m/s").
 		logMe:ADD("final mass," + shipInfo["CurrentStage"]["CurrentMass"] + ",kg").
 		FOR message IN logMe {
-			LOG message TO "0:Maneuver.csv".
+			LOG message TO "0:Logs/Maneuver.csv".
 		}
 	}
 

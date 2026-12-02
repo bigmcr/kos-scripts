@@ -51,8 +51,8 @@ FUNCTION SBSecantSearch {
   IF marginDistance < 1 SET marginDistance TO 1.
   LOCAL coarseTime IS 1.0.
   LOCAL startTime IS TIME:SECONDS.
-  IF EXISTS("0:RK4Search.csv") DELETEPATH("0:RK4Search.csv").
-  LOG "Type,Time,iterations,x_n,x_n-1,x_n-2,f(x_n),f(x_n-1),f(x_n-2),Thrust,Mass Flow,Radius,Current Accel,Current Position,Current Velocity,Normalized Accel,Burn Time,Delta V" TO "0:RK4Search.csv".
+  IF EXISTS("0:Logs/RK4Search.csv") DELETEPATH("0:Logs/RK4Search.csv").
+  LOG "Type,Time,iterations,x_n,x_n-1,x_n-2,f(x_n),f(x_n-1),f(x_n-2),Thrust,Mass Flow,Radius,Current Accel,Current Position,Current Velocity,Normalized Accel,Burn Time,Delta V" TO "0:Logs/RK4Search.csv".
   LOCAL estimatedBurnStartTime IS findImpactUT() - VELOCITY:SURFACE:MAG/shipInfo["Maximum"]["Accel"].
   LOCAL x_n_minus_2 IS estimatedBurnStartTime - 60.
   LOCAL f_x_n_minus_2 IS simulateSuicideBurnRK(x_n_minus_2, coarseTime, marginDistance, TRUE).
@@ -61,7 +61,7 @@ FUNCTION SBSecantSearch {
   LOCAL x_n IS estimatedBurnStartTime.
   LOCAL f_x_n IS simulateSuicideBurnRK(x_n, coarseTime, marginDistance, TRUE).
   LOCAL iterations IS 0.
-  LOG "Secant coarse start," + TIME:SECONDS + "," + iterations + "," + (x_n - startTime) + "," + (x_n_minus_1 - startTime) + "," + (x_n_minus_2 - startTime) + "," + f_x_n["endHeight"] + "," + f_x_n_minus_1["endHeight"] + "," + f_x_n_minus_2["endHeight"] TO "0:RK4Search.csv".
+  LOG "Secant coarse start," + TIME:SECONDS + "," + iterations + "," + (x_n - startTime) + "," + (x_n_minus_1 - startTime) + "," + (x_n_minus_2 - startTime) + "," + f_x_n["endHeight"] + "," + f_x_n_minus_1["endHeight"] + "," + f_x_n_minus_2["endHeight"] TO "0:Logs/RK4Search.csv".
   // Use the coarse calculations to get within 0.5 seconds and 1 meter of the ground
   UNTIL ((ABS(x_n - x_n_minus_1) <= 0.5) AND (ABS(f_x_n["endHeight"]) < 1)) {
     PRINT "Secant coarse - " + iterations + " iterations".
@@ -72,11 +72,11 @@ FUNCTION SBSecantSearch {
     SET x_n TO (x_n_minus_2*f_x_n_minus_1["endHeight"] - x_n_minus_1 * f_x_n_minus_2["endHeight"]) / (f_x_n_minus_1["endHeight"] - f_x_n_minus_2["endHeight"]).
     SET f_x_n TO simulateSuicideBurnRK(x_n, coarseTime, marginDistance, TRUE).
     SET iterations TO iterations + 1.
-    LOG "Secant coarse," + TIME:SECONDS + "," + iterations + "," + (x_n - startTime) + "," + (x_n_minus_1 - startTime) + "," + (x_n_minus_2 - startTime) + "," + f_x_n["endHeight"] + "," + f_x_n_minus_1["endHeight"] + "," + f_x_n_minus_2["endHeight"] TO "0:RK4Search.csv".
+    LOG "Secant coarse," + TIME:SECONDS + "," + iterations + "," + (x_n - startTime) + "," + (x_n_minus_1 - startTime) + "," + (x_n_minus_2 - startTime) + "," + f_x_n["endHeight"] + "," + f_x_n_minus_1["endHeight"] + "," + f_x_n_minus_2["endHeight"] TO "0:Logs/RK4Search.csv".
   }
   SET iterations TO 0.
 //  SET f_x_n TO simulateSuicideBurnRK(x_n, marginTime, marginDistance, TRUE).
-//  LOG "Secant fine," + TIME:SECONDS + "," + iterations + "," + (x_n - startTime) + "," + (x_n_minus_1 - startTime) + "," + (x_n_minus_2 - startTime) + "," + f_x_n + "," + f_x_n_minus_1 + "," + f_x_n_minus_2 TO "0:RK4Search.csv".
+//  LOG "Secant fine," + TIME:SECONDS + "," + iterations + "," + (x_n - startTime) + "," + (x_n_minus_1 - startTime) + "," + (x_n_minus_2 - startTime) + "," + f_x_n + "," + f_x_n_minus_1 + "," + f_x_n_minus_2 TO "0:Logs/RK4Search.csv".
 //  // Use the precise calculations to figure things out
 //  UNTIL ((ABS(x_n - x_n_minus_1) <= marginTime) AND (ABS(f_x_n["endHeight"]) < marginDistance)) {
 //    PRINT "Secant fine - " + iterations + " iterations".
@@ -87,11 +87,11 @@ FUNCTION SBSecantSearch {
 //    SET x_n TO (x_n_minus_2*f_x_n_minus_1 - x_n_minus_1 * f_x_n_minus_2) / (f_x_n_minus_1 - f_x_n_minus_2).
 //    SET f_x_n TO simulateSuicideBurnRK(x_n, marginTime, marginDistance, TRUE).
 //    SET iterations TO iterations + 1.
-//    LOG "Secant fine," + TIME:SECONDS + "," + iterations + "," + (x_n - startTime) + "," + (x_n_minus_1 - startTime) + "," + (x_n_minus_2 - startTime) + "," + f_x_n + "," + f_x_n_minus_1 + "," + f_x_n_minus_2 TO "0:RK4Search.csv".
+//    LOG "Secant fine," + TIME:SECONDS + "," + iterations + "," + (x_n - startTime) + "," + (x_n_minus_1 - startTime) + "," + (x_n_minus_2 - startTime) + "," + f_x_n + "," + f_x_n_minus_1 + "," + f_x_n_minus_2 TO "0:Logs/RK4Search.csv".
 //  }
-  LOG "Secant," + TIME:SECONDS + ",Solution," + (x_n - startTime) + ",value," + f_x_n["endHeight"] TO "0:RK4Search.csv".
-  LOG "Secant," + TIME:SECONDS + ",Solution," + x_n + ",value," + f_x_n["endHeight"] TO "0:RK4Search.csv".
-  LOG "Secant," + TIME:SECONDS + ",Duration," + (TIME:SECONDS - startTime) TO "0:RK4Search.csv".
+  LOG "Secant," + TIME:SECONDS + ",Solution," + (x_n - startTime) + ",value," + f_x_n["endHeight"] TO "0:Logs/RK4Search.csv".
+  LOG "Secant," + TIME:SECONDS + ",Solution," + x_n + ",value," + f_x_n["endHeight"] TO "0:Logs/RK4Search.csv".
+  LOG "Secant," + TIME:SECONDS + ",Duration," + (TIME:SECONDS - startTime) TO "0:Logs/RK4Search.csv".
   RETURN f_x_n.
 }
 
@@ -104,7 +104,7 @@ FUNCTION SBbisectionSearch {
   LOCAL mediumTime IS coarseTime / 20.
   LOCAL startTime IS TIME:SECONDS.
   PRINT "Now calculating the bisection search".
-  LOG "Type,Time,iterations,a,b,c,f_a,f_b,f_c,Thrust,Mass Flow,Radius,Current Accel,Current Position,Current Velocity,Normalized Accel,Burn Time,Delta V" TO "0:RK4Search.csv".
+  LOG "Type,Time,iterations,a,b,c,f_a,f_b,f_c,Thrust,Mass Flow,Radius,Current Accel,Current Position,Current Velocity,Normalized Accel,Burn Time,Delta V" TO "0:Logs/RK4Search.csv".
   LOCAL minTime IS startTime + 0.
   LOCAL maxTime IS startTime + (heightAboveGround() / ABS(VERTICALSPEED)).
   LOCAL f_a IS simulateSuicideBurnRK(minTime, coarseTime, marginDistance).
@@ -117,7 +117,7 @@ FUNCTION SBbisectionSearch {
   LOCAL f_c IS simulateSuicideBurnRK(c, coarseTime, marginDistance).
   UNTIL iterations >= 1000 {
     PRINT "Bisection coarse - " + iterations + " iterations".
-    LOG "Bisection coarse," + TIME:SECONDS + "," + iterations + "," + (a - startTime) + "," + (b - startTime) + "," + (c - startTime) + "," + f_a + "," + f_b + "," + f_c TO "0:RK4Search.csv".
+    LOG "Bisection coarse," + TIME:SECONDS + "," + iterations + "," + (a - startTime) + "," + (b - startTime) + "," + (c - startTime) + "," + f_a + "," + f_b + "," + f_c TO "0:Logs/RK4Search.csv".
     SET c TO (a + b)/2. // new midpoint
     SET f_c TO simulateSuicideBurnRK(c, coarseTime, marginDistance).
     IF ABS(b - a) / 2 < coarseTime {SET iterations TO 1000.}
@@ -131,7 +131,7 @@ FUNCTION SBbisectionSearch {
   SET f_b TO simulateSuicideBurnRK(b, coarseTime/20, marginDistance).
   UNTIL iterations >= 1000 {
     PRINT "Bisection medium - " + iterations + " iterations".
-    LOG "Bisection medium," + TIME:SECONDS + iterations + "," + (a - startTime) + "," + (b - startTime) + "," + (c - startTime) + "," + f_a + "," + f_b + "," + f_c TO "0:RK4Search.csv".
+    LOG "Bisection medium," + TIME:SECONDS + iterations + "," + (a - startTime) + "," + (b - startTime) + "," + (c - startTime) + "," + f_a + "," + f_b + "," + f_c TO "0:Logs/RK4Search.csv".
     SET c TO (a + b)/2. // new midpoint
     SET f_c TO simulateSuicideBurnRK(c, coarseTime/2, marginDistance).
     IF ABS(b - a) / 2 < coarseTime/20 {SET iterations TO 1000.}
@@ -145,7 +145,7 @@ FUNCTION SBbisectionSearch {
   SET f_b TO simulateSuicideBurnRK(b, marginTime, marginDistance).
   UNTIL iterations >= 1000 {
     PRINT "Bisection fine - " + iterations + " iterations".
-    LOG "Bisection fine," + TIME:SECONDS + iterations + "," + (a - startTime) + "," + (b - startTime) + "," + (c - startTime) + "," + f_a + "," + f_b + "," + f_c TO "0:RK4Search.csv".
+    LOG "Bisection fine," + TIME:SECONDS + iterations + "," + (a - startTime) + "," + (b - startTime) + "," + (c - startTime) + "," + f_a + "," + f_b + "," + f_c TO "0:Logs/RK4Search.csv".
     SET c TO (a + b)/2. // new midpoint
     SET f_c TO simulateSuicideBurnRK(c, marginTime, marginDistance).
     IF ABS(b - a) / 2 < marginTime {SET iterations TO 1000.}
@@ -153,9 +153,9 @@ FUNCTION SBbisectionSearch {
     IF ((f_c < 0) = (f_a < 0)) {SET a TO c. SET f_a TO f_c.}
     ELSE {SET b TO c. SET f_b TO f_c.}
   }
-  LOG "Bisection," + TIME:SECONDS + ",Solution," + (a - startTime) + ",value," + f_a TO "0:RK4Search.csv".
-  LOG "Bisection," + TIME:SECONDS + ",Solution," + a + ",value," + f_a TO "0:RK4Search.csv".
-  LOG "Bisection," + TIME:SECONDS + ",Duration," + (TIME:SECONDS - startTime) TO "0:RK4Search.csv".
+  LOG "Bisection," + TIME:SECONDS + ",Solution," + (a - startTime) + ",value," + f_a TO "0:Logs/RK4Search.csv".
+  LOG "Bisection," + TIME:SECONDS + ",Solution," + a + ",value," + f_a TO "0:Logs/RK4Search.csv".
+  LOG "Bisection," + TIME:SECONDS + ",Duration," + (TIME:SECONDS - startTime) TO "0:Logs/RK4Search.csv".
   RETURN simulateSuicideBurnRK(a, marginTime, marginDistance, TRUE).
 }
 
@@ -207,7 +207,7 @@ FUNCTION simulateSuicideBurnRK {
 // Simulation loop:
   LOCAL done IS false.
   LOCAL iterations IS 0.
-  LOG "RK4," + TIME:SECONDS + "," + iterations + ",,,,,,," + thrust + "," + massFlow + "," + radius + "," + 0 + "," + currentPosition:MAG + "," + currentVelocity:MAG + "," + burnTime + "," + deltaV TO "0:RK4Search.csv".
+  LOG "RK4," + TIME:SECONDS + "," + iterations + ",,,,,,," + thrust + "," + massFlow + "," + radius + "," + 0 + "," + currentPosition:MAG + "," + currentVelocity:MAG + "," + burnTime + "," + deltaV TO "0:Logs/RK4Search.csv".
 
   UNTIL done {
     SET iterations TO iterations + 1.
@@ -226,7 +226,7 @@ FUNCTION simulateSuicideBurnRK {
     SET deltaV TO deltaV + accel:mag.
     SET burnTime TO burnTime + timeStep.
 
-    LOG "RK4," + TIME:SECONDS + "," + iterations + ",,,,,,," + thrust + "," + massFlow + "," + radius + "," + accel:MAG + "," + currentPosition:MAG + "," + currentVelocity:MAG + "," + (accel:MAG / timeStep) + "," + burnTime + "," + deltaV TO "0:RK4Search.csv".
+    LOG "RK4," + TIME:SECONDS + "," + iterations + ",,,,,,," + thrust + "," + massFlow + "," + radius + "," + accel:MAG + "," + currentPosition:MAG + "," + currentVelocity:MAG + "," + (accel:MAG / timeStep) + "," + burnTime + "," + deltaV TO "0:Logs/RK4Search.csv".
 
     // Check for ending conditions
     IF (currentVelocity:MAG < accel:MAG) {

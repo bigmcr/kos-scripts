@@ -146,7 +146,7 @@ IF errorCode = "None" {
     PRINT "Transfer Burn Delta V (radial): " + distanceToString(deltaVRadial, 4) + "/s".
 
     IF connectionToKSC() {
-      LOCAL fileName IS "0:Hohmann Transfers.csv".
+      LOCAL fileName IS "0:Logs/Hohmann Transfers.csv".
       LOG "TIME:SECONDS," + TIME:SECONDS + ",s" TO fileName.
       LOG "ETA:PERIAPSIS," + ETA:PERIAPSIS + ",s" TO fileName.
       LOG "ETA:APOAPSIS," + ETA:APOAPSIS + ",s" TO fileName.

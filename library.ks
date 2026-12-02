@@ -157,7 +157,7 @@ FUNCTION logStagingRecord {
 	PRINT "Separated: side load " + ROUND(separationRecord["sideLoad"], 3) + " kPa, " + ROUND(separationRecord["progradeAngle"], 1) +
 		" deg off prograde, " + ROUND(separationRecord["rotationRate"], 2) + " deg/s. " + turnResult.
 	IF connectionToKSC() {
-		LOCAL fileName IS "0:stagingLog.csv".
+		LOCAL fileName IS "0:Logs/stagingLog.csv".
 		IF NOT EXISTS(fileName) LOG "Ship,Universal Time (s),Mission Time (s),Stage,Altitude (m),Surface Speed (m/s),Q (kPa),Angle Off Prograde (deg),Side Load (kPa),Side Load Limit (kPa),Rotation Rate (deg/s),Turn Result,Turn Duration (s)" TO fileName.
 		LOG SHIP:NAME + "," + separationRecord["universalTime"] + "," + separationRecord["missionTime"] + "," +
 			separationRecord["stageNumber"] + "," + separationRecord["altitude"] + "," + separationRecord["surfaceSpeed"] + "," +
@@ -729,7 +729,7 @@ FUNCTION logData {
 // Function that logs all information in shipInfo into the specified file.
 FUNCTION logShipInfo {
 	PARAMETER includeResources IS FALSE.
-	PARAMETER fileName TO "0:" + SHIP:NAME + " Info Stage " + STAGE:NUMBER + ".csv".
+	PARAMETER fileName TO "0:Logs/" + SHIP:NAME + " Info Stage " + STAGE:NUMBER + ".csv".
 	LOG "Ship Information for " + SHIP:NAME TO fileName.
 	LOG "Rotation" TO fileName.
 	LOG ",Angular Acceleration," + ROUND(shipInfo["Rotation"]["Accel"] * CONSTANT:RADTODEG, 4) + ",deg/s^2" TO fileName.
@@ -886,7 +886,7 @@ FUNCTION logShipInfo {
 // Function that creates the appropriate headers for the log files for resource logging.
 FUNCTION createResourcesHeader {
 	PARAMETER loggedResources IS LIST("Electricity","Oxygen","Food","Water").
-	LOCAL fileName IS "0:" + SHIP:NAME + " Resources.csv".
+	LOCAL fileName IS "0:Logs/" + SHIP:NAME + " Resources.csv".
 	LOCAL resourceList IS LIST().
 	SET resourceList TO SHIP:RESOURCES.
 
@@ -929,9 +929,9 @@ FUNCTION rebalanceFuelMassPerRatio {
 			SET lowestRestraintFuelCombo["examinedFuel"] TO "".
 			SET lowestRestraintFuelCombo["constraintFuel"] TO "".
 			IF loggingAllowed {
-				LOG "engineType,examinedFuel,ratio,mass" TO "0:fuels.csv".
+				LOG "engineType,examinedFuel,ratio,mass" TO "0:Logs/fuels.csv".
 				FOR examinedFuel IN fuelList[engineType]:KEYS {
-					LOG engineType + "," + examinedFuel + "," + fuelList[engineType][examinedFuel]["Ratio"] + "," + fuelList[engineType][examinedFuel]["Mass"] TO "0:fuels.csv".
+					LOG engineType + "," + examinedFuel + "," + fuelList[engineType][examinedFuel]["Ratio"] + "," + fuelList[engineType][examinedFuel]["Mass"] TO "0:Logs/fuels.csv".
 				}
 			}
 			FOR examinedFuel IN fuelList[engineType]:KEYS {
@@ -951,7 +951,7 @@ FUNCTION rebalanceFuelMassPerRatio {
 								LOG "For engine," + engineType + ",there is," + fuelList[engineType][examinedFuel]["Mass"] + ",kg of " + examinedFuel +
 								",and according to," + constraintFuel + ",there should be," +
 								(fuelList[engineType][constraintFuel]["Mass"] / fuelList[engineType][constraintFuel]["Ratio"] * fuelList[engineType][examinedFuel]["Ratio"]) +
-								",kg,which is a ratio of," + requiredToPresentRatio + "," + lowestRestraintFuelCombo["Ratio"] + "," + lowestRestraintFuelCombo["examinedFuel"] + "," + lowestRestraintFuelCombo["constraintFuel"] TO "0:fuels.csv".
+								",kg,which is a ratio of," + requiredToPresentRatio + "," + lowestRestraintFuelCombo["Ratio"] + "," + lowestRestraintFuelCombo["examinedFuel"] + "," + lowestRestraintFuelCombo["constraintFuel"] TO "0:Logs/fuels.csv".
 							}
 						}
 					}
@@ -962,14 +962,14 @@ FUNCTION rebalanceFuelMassPerRatio {
 				LOCAL constrainedFuelRatio IS fuelList[engineType][lowestRestraintFuelCombo["constraintFuel"]]["Ratio"].
 				IF loggingAllowed {
 					LOG "Constraining Fuel is," + lowestRestraintFuelCombo["constraintFuel"] + ",Constraining Fuel Mass is," + constrainedFuelMass +
-							",kg,Constraining Fuel Ratio is," + constrainedFuelRatio TO "0:fuels.csv".
+							",kg,Constraining Fuel Ratio is," + constrainedFuelRatio TO "0:Logs/fuels.csv".
 				}
 				FOR examinedFuel IN fuelList[engineType]:KEYS {
 					SET rebalancedLex[engineType][examinedFuel]["Mass"] TO constrainedFuelMass * fuelList[engineType][examinedFuel]["Ratio"] / constrainedFuelRatio.
 					SET rebalancedLex[engineType][examinedFuel]["MassUnused"] TO fuelList[engineType][examinedFuel]["Mass"] - rebalancedLex[engineType][examinedFuel]["Mass"].
 				}
 			} ELSE {
-				IF loggingAllowed LOG "Constraining Fuel is,None" TO "0:fuels.csv".
+				IF loggingAllowed LOG "Constraining Fuel is,None" TO "0:Logs/fuels.csv".
 				FOR examinedFuel IN fuelList[engineType]:KEYS {
 					SET rebalancedLex[engineType][examinedFuel]["Mass"] TO fuelList[engineType][examinedFuel]["Mass"].
 					SET rebalancedLex[engineType][examinedFuel]["MassUnused"] TO 0.
@@ -1109,7 +1109,7 @@ FUNCTION updateShipInfoResources {
 		SET shipInfo["Stage " + stageNumber] TO stageInfo.
 	}
 	IF createlogFileName {
-		LOCAL fileName IS "0:" + SHIP:NAME + " Resources.csv".
+		LOCAL fileName IS "0:Logs/" + SHIP:NAME + " Resources.csv".
 
 		LOCAL message IS TIME:SECONDS:TOSTRING() + "," + KUNIVERSE:TIMEWARP:RATE.
 		FOR eachResource IN SHIP:RESOURCES {
@@ -1139,7 +1139,7 @@ FUNCTION updateShipInfoResources {
 // Accessing the current TWR, for example, would be shipInfo["Current"]["TWR"]
 FUNCTION updateShipInfoCurrent {
 	PARAMETER indepententLogging IS FALSE.
-	LOCAL fileName IS "0:" + SHIP:NAME + " updateShipInfoCurrent.csv".
+	LOCAL fileName IS "0:Logs/" + SHIP:NAME + " updateShipInfoCurrent.csv".
 	LOCAL current IS LEXICON().
 	LOCAL maximum IS LEXICON().
 	LOCAL throttleableEngines IS LIST().
@@ -1314,9 +1314,9 @@ FUNCTION heightPrediction {
 	}
 	SET averageHeight TO averageHeight / heightList:LENGTH.
 	IF (createlogFileName AND connectionToKSC()) {
-		LOG "Time,Latitude,Longitude,Terrain Height" TO "0:Terrain Heights.csv".
+		LOG "Time,Latitude,Longitude,Terrain Height" TO "0:Logs/Terrain Heights.csv".
 		FOR smallList IN heightList {
-			LOG smallList[0] + "," + smallList[1] + "," + smallList[2] + "," + smallList[3] TO "0:Terrain Heights.csv".
+			LOG smallList[0] + "," + smallList[1] + "," + smallList[2] + "," + smallList[3] TO "0:Logs/Terrain Heights.csv".
 		}
 	}
 	RETURN LEXICON("min",minHeight,"max",maxHeight,"avg",averageHeight).
@@ -1415,7 +1415,7 @@ FUNCTION listFiles {
 
 FUNCTION logFileNames {
 	CLEARSCREEN.
-	LOCAL logFileNamesName IS "0:logFileNames.csv".
+	LOCAL logFileNamesName IS "0:Logs/logFileNames.csv".
 	LOG "Name,Size (Bytes),Type" TO logFileNamesName.
 	LOCAL fileList IS LIST().
 	LIST Files IN fileList.
@@ -2068,7 +2068,7 @@ FUNCTION ROUNDV {
 //			nothing
 FUNCTION logAllActions
 {
-	PARAMETER filename IS "0:Action Log.csv".
+	PARAMETER filename IS "0:Logs/Action Log.csv".
 	PARAMETER oncePerPart IS FALSE.
 	LOG "Part Title,Unique ID,Module Name,Item Name,Item Type,Field Value" TO filename.
 	LOCAL partNameList IS "".
@@ -2099,7 +2099,7 @@ FUNCTION logAllActions
 //			nothing
 FUNCTION logAllParts
 {
-	PARAMETER filename IS "0:Part Log.csv".
+	PARAMETER filename IS "0:Logs/Part Log.csv".
 	LOG "Part Title,Name,Type,Mass (kg),Dry Mass (kg),Wet Mass (kg),Tag,Module Count,Has Physics" TO filename.
 	LOCAL partNameList IS "".
 	FOR eachPart IN SHIP:PARTS {
@@ -3629,7 +3629,7 @@ FUNCTION waitForTarget {
 }
 
 FUNCTION logPhysics {
-	PARAMETER fileName IS "0:" + SHIP:NAME + " Physics.csv".
+	PARAMETER fileName IS "0:Logs/" + SHIP:NAME + " Physics.csv".
 	IF connectionToKSC() {
 		IF (NOT logPhysicsTimeStamp) {
 			LOG "s,kg,m,m,atm,m/s,m/s,,m/s^2,kg/s,N,,m/s,kg/s,N,,m/s,s,kg/s,N,,m/s,kg/s,N,,m/s,kg/s,N,,m/s,s,kg/s,N,,,,,,,,," TO fileName.

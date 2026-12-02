@@ -1,7 +1,7 @@
 @LAZYGLOBAL OFF.
 
 // ============================================================================
-// porkchopplot.ks - writes a porkchop plot CSV (0:porkchop <source>-<destination>.csv) for transfers to a
+// porkchopplot.ks - writes a porkchop plot CSV (0:Logs/porkchop <source>-<destination>.csv) for transfers to a
 // destination: a fine search over one or more departure windows. It is a planning tool, so its
 // parameters are not those of transferCalc.ks (which picks the cheapest transfer in a window and makes
 // the node). The plot prices the bare transfer: between bodies, a point-mass departure
@@ -35,7 +35,7 @@
 //                      or a particular range of dates, start there
 // Fixed in the script: the plot starts 300 s (five minutes) from now (plus startDays).
 //
-// The plot is written to the archive as "porkchop <source>-<destination>.csv", so each pair keeps its
+// The plot is written to the archive as "Logs/porkchop <source>-<destination>.csv", so each pair keeps its
 // own file. The script stops at once, before the grid is calculated, if there is no archive connection.
 // ============================================================================
 
@@ -92,7 +92,7 @@ IF errorCode = "None" {
 	FOR badCharacter IN LIST("/", "\", ":", "*", "?", CHAR(34), "<", ">", "|") {
 		SET pairName TO pairName:REPLACE(badCharacter, "").
 	}
-	SET plotFile TO "0:porkchop " + pairName + ".csv".
+	SET plotFile TO "0:Logs/porkchop " + pairName + ".csv".
 }
 
 // Inside one SOI the ship (if it is the source) has to be in orbit to have an orbit to burn from.

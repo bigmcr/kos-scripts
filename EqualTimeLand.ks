@@ -71,7 +71,7 @@ FUNCTION advanceMode {
 
 SET globalThrottle TO 1.
 
-IF connectionToKSC() LOG "Mission Time,Horizontal Distance,Horizontal Speed,Horizontal Acceleration,Vertical Speed,Vertical Acceleration,Time to Horizontal Zero,Height Above Ground,Ground Pitch,Pitch Velocity Setpoint,Throttle Velocity Setpoint,Pitch,Distance to Target,Mode,,aimTarget," + aimTarget TO "0:EqualTime.csv".
+IF connectionToKSC() LOG "Mission Time,Horizontal Distance,Horizontal Speed,Horizontal Acceleration,Vertical Speed,Vertical Acceleration,Time to Horizontal Zero,Height Above Ground,Ground Pitch,Pitch Velocity Setpoint,Throttle Velocity Setpoint,Pitch,Distance to Target,Mode,,aimTarget," + aimTarget TO "0:Logs/EqualTime.csv".
 
 LOCAL pitchValue IS 0.
 LOCAL headingValue IS 90.
@@ -139,7 +139,7 @@ UNTIL mode > 4 {
 		SET message TO message + "," + pitch_for(SHIP).
 		SET message TO message + "," + flatSpotDistance.
 		SET message TO message + "," + mode.
-		IF connectionToKSC() AND loggingStarted LOG message TO "0:EqualTime.csv".
+		IF connectionToKSC() AND loggingStarted LOG message TO "0:Logs/EqualTime.csv".
 
 		SET oldHSpeed TO GROUNDSPEED.
 		SET oldVSpeed TO VERTICALSPEED.

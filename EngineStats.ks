@@ -80,4 +80,4 @@ IF engineStats:LENGTH > 0 {
 CLEARSCREEN.
 PRINT "Engines.csv created on the archive".
 SET loopMessage TO "Engines.csv created.".
-LOG message TO "0:Engines.csv".
+LOG message TO "0:Logs/Engines.csv".

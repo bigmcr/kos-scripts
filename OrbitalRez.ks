@@ -239,7 +239,7 @@ IF (mode <> "Done") {
 	LOCAL shipFacing IS VECDRAW(CORE:PART:POSITION, V(0,0,0), BLUE, "Ship Facing", 1.0, TRUE, 0.2).
 	LOCAL steerArrow IS VECDRAW(CORE:PART:POSITION, V(0,0,0), GREEN, "Steer", 1.0, TRUE, 0.2).
 
-	IF connectionToKSC() LOG "Elapsed Time,Mode,Target Distance,Target Speed,Distance To Stop,Braking Distance,Time To Ignite,Miss Angle,Tilt,Throttle,Alignment Error,Max Accel,Mass,Closest Approach,,Ullage," + ullage + ",Standoff," + standoff TO "0:OrbitalRez.csv".
+	IF connectionToKSC() LOG "Elapsed Time,Mode,Target Distance,Target Speed,Distance To Stop,Braking Distance,Time To Ignite,Miss Angle,Tilt,Throttle,Alignment Error,Max Accel,Mass,Closest Approach,,Ullage," + ullage + ",Standoff," + standoff TO "0:Logs/OrbitalRez.csv".
 
 	SET mode TO "Waiting".
 
@@ -555,7 +555,7 @@ IF (mode <> "Done") {
 
 			// log once a second, and when the mode changes
 			IF connectionToKSC() AND (TIME:SECONDS - lastLogUT >= 1 OR mode <> previousMode) {
-				LOG elapsedTime + "," + mode + "," + targetDistance + "," + targetSpeed + "," + distanceToStop + "," + brakeDist + "," + timeToIgnite + "," + missAngle + "," + tilt + "," + throttleCommand + "," + alignError + "," + aMax + "," + currentMass + "," + missVector:MAG TO "0:OrbitalRez.csv".
+				LOG elapsedTime + "," + mode + "," + targetDistance + "," + targetSpeed + "," + distanceToStop + "," + brakeDist + "," + timeToIgnite + "," + missAngle + "," + tilt + "," + throttleCommand + "," + alignError + "," + aMax + "," + currentMass + "," + missVector:MAG TO "0:Logs/OrbitalRez.csv".
 				SET lastLogUT TO TIME:SECONDS.
 			}
 			SET previousMode TO mode.

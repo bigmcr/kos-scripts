@@ -4,7 +4,7 @@ CLEARSCREEN.
 
 // NOTE: Throughout this file, North is the Y axis and East is the X axis.
 
-LOCAL logFileName IS "0:terrainHeight.csv".
+LOCAL logFileName IS "0:Logs/terrainHeight.csv".
 
 FUNCTION getTerrainData {
 	PARAMETER distance.
@@ -34,7 +34,7 @@ FUNCTION getTerrainData {
 FUNCTION logTerrainData {
 	PARAMETER data.
 	PARAMETER param IS "terrainHeight".
-	PARAMETER logFileName IS "0:terrainHeight.csv".
+	PARAMETER logFileName IS "0:Logs/terrainHeight.csv".
 	PARAMETER deleteFile IS FALSE.
 	PARAMETER useRelativeHeight IS FALSE.
 	IF deleteFile DELETEPATH(logFileName).

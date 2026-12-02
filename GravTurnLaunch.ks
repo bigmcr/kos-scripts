@@ -113,7 +113,7 @@ WHEN PERIAPSIS > 0 AND physicsWarpPerm THEN {
 LOCAL defaultYaw TO 0.
 
 IF connectionToKSC() {
-	IF EXISTS("0:pitchCalcs.csv") DELETEPATH("0:pitchCalcs.csv").
+	IF EXISTS("0:Logs/pitchCalcs.csv") DELETEPATH("0:Logs/pitchCalcs.csv").
 	IF connectionToKSC() LOG "Time,Mode,Stage,Mass (kg),Actual Pitch (deg),"+
 	"Srf Prograde Pitch (deg),Orbit Prograde Pitch (deg),Pitch Value (deg),Horizontal Speed (m/s),"+
 	"Current Accel (m/s^2),Centripital Accel (m/s^2),Altitude (m),"+
@@ -122,7 +122,7 @@ IF connectionToKSC() {
 	"Vertical Speed (m/s),Default Yaw (deg),LAN (deg),SMA (m),Arg Pe (deg),"+
 	"True Anomaly,e,Inclination (deg),Distance from Plane (m),"+
 	"Speed to Plane (m/s),Accel Vertical (m/s^2),Accel Lateral (m/s^2),"+
-	"Accel Down Range (m/s^2),Accel Ratio Horizontal,Mean Loop Pass (s),Longest Loop Pass (s)" TO "0:pitchCalcs.csv".
+	"Accel Down Range (m/s^2),Accel Ratio Horizontal,Mean Loop Pass (s),Longest Loop Pass (s)" TO "0:Logs/pitchCalcs.csv".
 }
 
 // whenever the mode changes, initialize things for the new mode.
@@ -299,13 +299,13 @@ UNTIL mode > 6 {
 					ORBIT:TRUEANOMALY + "," + ORBIT:ECCENTRICITY + "," + ORBIT:INCLINATION + "," +
 					targetPlaneDistance + "," + targetPlaneSpeed + "," + accelVertical + "," +
 					accelLateral + "," + accelDownRange + "," + accelRatiosHorizontal + "," +
-					(TIME:SECONDS - lastLogTime) / MAX(passCount, 1) + "," + longestPass TO "0:pitchCalcs.csv".
+					(TIME:SECONDS - lastLogTime) / MAX(passCount, 1) + "," + longestPass TO "0:Logs/pitchCalcs.csv".
 			SET passCount TO 0.
 			SET longestPass TO 0.
 			SET lastLogTime TO TIME:SECONDS.
 			IF useYawPID AND mode >= 4 {
-				logPID(yawPos_PID, "0:yawPos_PID.csv", TRUE).
-				logPID(yawSpeed_PID, "0:yawSpeed_PID.csv", TRUE).
+				logPID(yawPos_PID, "0:Logs/yawPos_PID.csv", TRUE).
+				logPID(yawSpeed_PID, "0:Logs/yawSpeed_PID.csv", TRUE).
 			}
 		}
 		IF nextSlowTask = "Update display" {

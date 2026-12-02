@@ -30,7 +30,7 @@ FOR indexNorth IN RANGE( -sideSamples, sideSamples + 1, 1) {
     vecDrawList:ADD(VECDRAW(startVector, interval * 0.75 * slopeInfo["vector"], BLUE, "(" + indexNorth + "," + indexEast + ")" , 2.0, TRUE, 0.2)).
 
     PRINT "(" + indexNorth + "," + indexEast + ") Slope " + slopeInfo["slope"] + ", heading " + slopeInfo["heading"].
-//    LOG "(" + indexNorth + "," + indexEast + ")" TO "0:Local Slope.csv".
+//    LOG "(" + indexNorth + "," + indexEast + ")" TO "0:Logs/Local Slope.csv".
 //    WAIT 0.05.
   }
   headings:ADD(headingList).
@@ -44,10 +44,10 @@ FOR eachLine IN headings {
   FOR eachHeading IN eachLine {
     SET message TO message + "," + eachHeading.
   }
-  LOG message TO "0:Local Slopes.csv".
+  LOG message TO "0:Logs/Local Slopes.csv".
 }
 
-LOG "" TO "0:Local Slopes.csv".
+LOG "" TO "0:Logs/Local Slopes.csv".
 
 LOCAL message IS "".
 FOR eachLine IN slopes {
@@ -55,7 +55,7 @@ FOR eachLine IN slopes {
   FOR eachSlope IN eachLine {
     SET message TO message + "," + eachSlope.
   }
-  LOG message TO "0:Local Slopes.csv".
+  LOG message TO "0:Logs/Local Slopes.csv".
 }
 AG1 OFF.
 UNTIL AG1 {WAIT 0.}

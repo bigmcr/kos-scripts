@@ -110,7 +110,7 @@ AG1 OFF.
 LOCAL northOffset IS 0.
 LOCAL eastOffset IS 0.
 LOCAL distance IS 1.
-LOCAL logFileName IS "0:slopes.csv".
+LOCAL logFileName IS "0:Logs/slopes.csv".
 DELETEPATH(logFileName).
 LOCAL logNow IS FALSE.
 LOG "Mission Time (s),North Offset (m),East Offset (m),Distance (m),Terrain Height (m),Height North (m),Height East (m),Slope (deg),Heading (deg),Slope (Calc'd deg),Heading (Calc'd deg)" TO logFileName.

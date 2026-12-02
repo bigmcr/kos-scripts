@@ -50,9 +50,9 @@ WHEN aboveGround < 1000 THEN {
 
 CLEARSCREEN.
 //LOCAL startTime IS MISSIONTIME.
-//IF EXISTS("0:altitude.csv") DELETEPATH("0:altitude.csv").
+//IF EXISTS("0:Logs/altitude.csv") DELETEPATH("0:Logs/altitude.csv").
 //IF connectionToKSC() LOG "Time,mode,Altitude,Height Above Ground,Vertical Speed,Horizontal Speed,Ground Speed Magnitude,Pitch,Thrust,Mass,Suicide Burn Distance," +
-//												 "Suicide Burn Time,Suicide Burn Delta V,Warp Rate,Warp Type,Throttle,RTTimeToBurn,Required Vertical Velocity" TO "0:altitude.csv".
+//												 "Suicide Burn Time,Suicide Burn Delta V,Warp Rate,Warp Type,Throttle,RTTimeToBurn,Required Vertical Velocity" TO "0:Logs/altitude.csv".
 //FUNCTION logInfo {
 //	LOCAL message IS "".
 //	SET message TO message + (missionTime - startTime).
@@ -74,7 +74,7 @@ CLEARSCREEN.
 //	SET message TO message + "," + THROTTLE.
 //	SET message TO message + "," + RTTimeToBurn.
 //	SET message TO message + "," + requiredVerticalVelocity.
-//	IF connectionToKSC() LOG message TO "0:altitude.csv".
+//	IF connectionToKSC() LOG message TO "0:Logs/altitude.csv".
 //}
 
 UNTIL mode > 3 {
@@ -95,7 +95,7 @@ UNTIL mode > 3 {
 	SET requiredVerticalVelocity TO 0.9*((x_f - v_e*(t - m_i/m_dot)*LN(m_i/(m_i - m_dot*t)) - x_i)/t - v_e + g_avg * t / 2.0).
 
 	SET RTTimeToBurn TO currentMargin/(-VERTICALSPEED*KUNIVERSE:TIMEWARP:RATE).
-//	IF useVelocity logPID(T_PID_Spd, "0:T_PID_Spd logfile.csv", TRUE).
+//	IF useVelocity logPID(T_PID_Spd, "0:Logs/T_PID_Spd logfile.csv", TRUE).
 	IF VERTICALSPEED > 0 {
 		SET RTTimeToBurn TO 10.
 		PRINT "SB Mode: " + mode + "    Real Time to Burn: NA     " AT (0, 0).
@@ -168,7 +168,7 @@ UNTIL mode > 3 {
 			IF connectionToKSC() LOG "" + recordedData["Apoapsis"] + "," + recordedData["Start TWR"] + "," + recordedData["End TWR"] +
 			                         "," + recordedData["Start Altitude"] + "," + recordedData["End Altitude"] + "," + recordedData["Burn Time"] +
 															 "," + recordedData["Burn Distance"] + "," + recordedData["Safety Margin"] + "," + SHIP:GEOPOSITION:TERRAINHEIGHT +
-															 "," + BODY:NAME + "," + useVelocity TO "0:suicideBurnCalcs.csv".
+															 "," + BODY:NAME + "," + useVelocity TO "0:Logs/suicideBurnCalcs.csv".
 			SET globalThrottle TO 0.
 			WAIT 0.
 		}

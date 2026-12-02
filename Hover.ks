@@ -69,7 +69,7 @@ UNTIL done {
         SET message TO message + "Vertical Speed SP,".
         SET message TO message + "Vertical Speed PID Output,".
         SET message TO message + "Horizontal Speed,".
-        LOG message TO "0:Hover.csv".
+        LOG message TO "0:Logs/Hover.csv".
       }
       SET message TO elapsedTime.
       SET message TO message + "," + aboveGround.
@@ -79,7 +79,7 @@ UNTIL done {
       SET message TO message + "," + V_PID:SETPOINT.
       SET message TO message + "," + V_PID:OUTPUT.
       SET message TO message + "," + GROUNDSPEED.
-      LOG message TO "0:Hover.csv".
+      LOG message TO "0:Logs/Hover.csv".
     }
   }
 

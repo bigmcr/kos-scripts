@@ -103,7 +103,7 @@ UNTIL mode > 6 {
 				SET message TO message + "Throttle PID Output,".
 				SET message TO message + "Pitch,".
 				SET message TO message + "Mode,".
-				LOG message TO "0:KerbalLandAir.csv".
+				LOG message TO "0:Logs/KerbalLandAir.csv".
 
 				SET message TO "s,".
 				SET message TO message + "m,".
@@ -121,7 +121,7 @@ UNTIL mode > 6 {
 				SET message TO message + "%,".
 				SET message TO message + "deg,".
 				SET message TO message + ",".
-				LOG message TO "0:KerbalLandAir.csv".
+				LOG message TO "0:Logs/KerbalLandAir.csv".
 			}
 			SET message TO missionTime.
 			SET message TO message + "," + greatCircleDistance(SHIP:GEOPOSITION, startPosition).
@@ -139,7 +139,7 @@ UNTIL mode > 6 {
 			SET message TO message + "," + T_PID:OUTPUT.
 			SET message TO message + "," + pitch_for(SHIP).
 			SET message TO message + "," + mode.
-			LOG message TO "0:KerbalLandAir.csv".
+			LOG message TO "0:Logs/KerbalLandAir.csv".
 		}
 
 		SET oldHSpeed TO GROUNDSPEED.

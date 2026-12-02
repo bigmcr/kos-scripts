@@ -7,7 +7,7 @@
 //		   40 kg lighter than before, about 13837 kg and 2920 m/s.
 //		2. Moho Orbiter: the radial decouplers and the separator under the heat shield drop away in their own STAGE, and the heat
 //		   shield stays.
-// Writes 0:testStaging <ship name> <real time>.csv. Needs library.ks to be loaded (it is when loop is running).
+// Writes 0:Logs/testStaging <ship name> <real time>.csv. Needs library.ks to be loaded (it is when loop is running).
 
 IF NOT connectionToKSC() {
 	PRINT "testStaging: no connection to the archive, so nothing was logged.".
@@ -19,7 +19,7 @@ IF NOT connectionToKSC() {
 	LOCAL reasonSeen IS stageIfNeeded(TRUE, FALSE).
 	LOCAL checkDuration IS TIME:SECONDS - checkStart.
 	LOCAL reasonNotSeen IS stageIfNeeded(FALSE, FALSE).
-	LOCAL logPath IS "0:testStaging " + SHIP:NAME + " " + ROUND(KUNIVERSE:REALTIME) + ".csv".
+	LOCAL logPath IS "0:Logs/testStaging " + SHIP:NAME + " " + ROUND(KUNIVERSE:REALTIME) + ".csv".
 
 	LOG "Ship," + SHIP:NAME:REPLACE(",", "") + CHAR(10) +
 		"Status," + SHIP:STATUS + CHAR(10) +

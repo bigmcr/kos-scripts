@@ -66,7 +66,7 @@ LOCAL effectiveAccel TO 0.
 LOCAL minTimeToStop TO 0.
 LOCAL downSlopeInfo IS LEXICON().
 LOCAL headingSteeringAdjust IS 0.
-LOCAL logFileName IS "0:findBottom.csv".
+LOCAL logFileName IS "0:Logs/findBottom.csv".
 
 AG1 OFF.
 

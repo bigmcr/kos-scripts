@@ -140,7 +140,7 @@ UNTIL mode > 3 {
 //		SET globalThrottle TO (maxGs * body_g) / shipInfo["Maximum"]["Accel"].
 		SET globalThrottle TO MIN( MAX( globalThrottle, 0.05), 1.0).
 
-		logPhysics("0:" + SHIP:NAME + " VacLaunch Physics.csv").
+		logPhysics("0:Logs/" + SHIP:NAME + " VacLaunch Physics.csv").
 
 		// logPhysics only updates shipInfo when there is a connection, and the staging check needs the resources
 		IF NOT connectionToKSC() updateShipInfoCurrent(FALSE).
