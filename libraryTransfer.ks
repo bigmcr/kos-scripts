@@ -1381,6 +1381,54 @@ FUNCTION soiExitOffset {
 	RETURN (radialUnit * COS(sweep) + tangentialVector:NORMALIZED * SIN(sweep)) * soiRadius.
 }
 
+// The time (s) from a burn at the periapsis of a departure hyperbola, burnRadius from the body's centre, to the
+// SOI edge. vInfinity must be above 0.
+FUNCTION departureTransitTime {
+	PARAMETER fromBody.
+	PARAMETER burnRadius.
+	PARAMETER vInfinity.
+
+	LOCAL eccentricity IS 1 + burnRadius * vInfinity ^ 2 / fromBody:MU.
+	LOCAL semiLatus IS burnRadius * (1 + eccentricity).
+	LOCAL edgeAnomaly IS ARCCOS(MAX(-1, MIN(1, (semiLatus / fromBody:SOIRADIUS - 1) / eccentricity))).
+	RETURN hyperbolaTransitTime(fromBody:MU, vInfinity, eccentricity, 0, edgeAnomaly).
+}
+
+// A typical time (s) from the burn to the SOI edge, for use before anything is searched: the departure with the
+// excess speed of a Hohmann transfer between the two orbits around sunBody. That speed is held to at least 5% of
+// the escape speed at burnRadius, for orbits of nearly the same size.
+FUNCTION typicalTransitTime {
+	PARAMETER fromBody.
+	PARAMETER toOrbitable.
+	PARAMETER sunBody.
+	PARAMETER burnRadius.
+
+	LOCAL fromSize IS orbitSizeRadius(fromBody, sunBody).
+	LOCAL toSize IS orbitSizeRadius(toOrbitable, sunBody).
+	LOCAL vInfinity IS SQRT(sunBody:MU / fromSize) * ABS(SQRT(2 * toSize / (fromSize + toSize)) - 1).
+	SET vInfinity TO MAX(vInfinity, 0.05 * SQRT(2 * fromBody:MU / burnRadius)).
+	RETURN departureTransitTime(fromBody, burnRadius, vInfinity).
+}
+
+// The excess speed (m/s) and the time from the burn to the SOI edge (s) of a designed burn: a result of
+// ejectionDeltaVForExit with a "design" spec whose parking orbit has the given radius. In the closed-form case the
+// hyperbola is rebuilt from the radius and the delta-V. Returns LEXICON("vInfinity", "transitTime").
+FUNCTION designedTransit {
+	PARAMETER designed.
+	PARAMETER radius.
+	PARAMETER fromBody.
+
+	IF designed["ejection"]:ISTYPE("Lexicon") {
+		RETURN LEXICON("vInfinity", designed["ejection"]["vInfinity"], "transitTime", designed["ejection"]["transitTime"]).
+	}
+	LOCAL mu IS fromBody:MU.
+	LOCAL parkSpeed IS SQRT(mu / radius).
+	LOCAL vInfinity IS SQRT(MAX(0, (designed["deltaV"] + parkSpeed) ^ 2 - 2 * mu / radius)).
+	LOCAL transit IS 0.
+	IF vInfinity > 0 SET transit TO departureTransitTime(fromBody, radius, vInfinity).
+	RETURN LEXICON("vInfinity", vInfinity, "transitTime", transit).
+}
+
 // The ejection cost for an exit velocity, for either kind of orbit spec.
 //   exactTiming - "orbit" spec only: fix the burn point by tSOI instead of taking the best in the orbit
 //   precision   - from ejectionPrecision
@@ -1388,6 +1436,7 @@ FUNCTION soiExitOffset {
 // Returns the LEXICON of bestEjectionFromOrbit / ejectionForExitTime / ejectionFreeExit (the closed form:
 // just "deltaV", "ejection" (0) and "closedForm"); a "design" spec also carries the designed plane (see
 // designParkingOrbit).
+// A "design" spec with "earliestBurnUT" rejects a burn before it: "deltaV" is invalidDeltaV and "tooSoon" is set.
 FUNCTION ejectionDeltaVForExit {
 	PARAMETER orbitSpec.
 	PARAMETER vExit.
@@ -1431,6 +1480,12 @@ FUNCTION ejectionDeltaVForExit {
 		SET result["pureMinimumInclination"] TO workingSpec["pureMinimumInclination"].
 		SET result["verificationResidual"] TO workingSpec["verificationResidual"].
 		SET result["planeNormal"] TO workingSpec["planeNormal"].
+		IF orbitSpec:HASKEY("earliestBurnUT") AND result["deltaV"] < invalidDeltaV {
+			IF tSOI - designedTransit(result, orbitSpec["radius"], fromBody)["transitTime"] < orbitSpec["earliestBurnUT"] {
+				SET result["deltaV"] TO invalidDeltaV.
+				SET result["tooSoon"] TO TRUE.
+			}
+		}
 	}
 	RETURN result.
 }
@@ -1670,6 +1725,7 @@ FUNCTION transferDeltaV {
 				IF ejection["deltaV"] >= invalidDeltaV AND failureRank < 4 {
 					SET failureRank TO 4.
 					SET failureReason TO "No valid ejection burn".
+					IF ejection:HASKEY("tooSoon") SET failureReason TO "Burn too soon to launch for".
 				}
 				IF ejection["deltaV"] < invalidDeltaV AND ejection["deltaV"] + candidate["arrivalDV"] < bestTotalDV {
 					SET bestTotalDV TO ejection["deltaV"] + candidate["arrivalDV"].

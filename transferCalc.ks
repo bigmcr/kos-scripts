@@ -13,6 +13,7 @@
 //
 //   Case 1 (on the ground): a circular parking orbit is designed for the winning transfer and its
 //     inclination and LAN are printed as a launch target.
+//     Only departures whose burn is at least one rotation of the body plus the ascent ahead are accepted.
 //   Case 2 (in a bound orbit around the departure body): the real orbit sets the ejection cost. The search
 //     prices the best burn point anywhere in the orbit; the final stage uses the one the timing dictates.
 //   Case 3 (same SOI): the ship burns straight onto a Lambert arc to the destination.
@@ -31,14 +32,23 @@
 // "tSOI" is the moment the ship leaves the departure body's sphere of influence: the departure time
 // Lambert sees. The burn is earlier, by the transit time to the SOI edge.
 //
+// The saved plan: case 1 saves its result on the ship's disk (planPath). A plan is current while it departs from the
+// ship's body and its burn time is ahead. A current plan's target is the default destination, and in the parking
+// orbit the plan takes the place of the coarse grid: the refinement starts from its tSOI and flight time, and the
+// rest is as in case 2. Giving any search setting (startOffset, departureWindows, samplesPerWindow, tofSamples or
+// searchDays) other than its default runs the full search instead.
+//
 // PARAMETERs:
 //   destinationName  - a body or a vessel (a vessel wins a name clash); it becomes the ship's target.
-//                      "Default" uses the current target
-//   startOffset      - s from now to the start of the search window (>= 30)
+//                      "Default" uses the target of a current saved plan, otherwise the current target
+//   startOffset      - s from now to the start of the search window (>= 30), as tSOI (case 3: the burn).
+//                      "Default": 120 s in cases 3 and 4 and when following a saved plan. In case 2, a typical
+//                      transit time to the SOI edge (typicalTransitTime) plus 120 s. In case 1, that transit time
+//                      plus the least time to a burn: a rotation of the body, 20 minutes of ascent and an hour spare
 //   departureWindows - how many departure windows to search (see buildTransferWindow)
 //   samplesPerWindow - departure times per window (case 4: in all). -1 chooses a default
 //   tofSamples       - flight times sampled. -1 chooses a default
-//   parkingAltitude  - m, case 1 only: altitude of the orbit to design. -1 chooses 50 km, or 30 km above
+//   parkingAltitude  - m, case 1 only: altitude of the orbit to design. -1 chooses 50 km, or 40 km above
 //                      the atmosphere
 //   captureAltitude  - m above the destination body's surface to capture into a circular orbit, which the
 //                      trajectory is aimed at. -1 chooses 15 km, or 5 km above the atmosphere; or the orbit
@@ -47,7 +57,7 @@
 // ============================================================================
 
 PARAMETER destinationName IS "Default".
-PARAMETER startOffset IS 120.
+PARAMETER startOffset IS "Default".
 PARAMETER departureWindows IS 1.
 PARAMETER samplesPerWindow IS -1.
 PARAMETER tofSamples IS -1.
@@ -60,6 +70,14 @@ SET parkingAltitude TO processScalarParameter(parkingAltitude, errorValue).
 IF parkingAltitude = errorValue SET parkingAltitude TO -1.
 SET captureAltitude TO processScalarParameter(captureAltitude, errorValue).
 IF captureAltitude = errorValue SET captureAltitude TO -1.
+// A default startOffset is 120 s until the case is known (see "The default start of the search" below).
+LOCAL startOffsetGiven IS startOffset.
+LOCAL defaultStartOffset IS FALSE.
+SET startOffset TO processScalarParameter(startOffset, errorValue).
+IF startOffset = errorValue {
+	SET defaultStartOffset TO TRUE.
+	SET startOffset TO 120.
+}
 
 CLEARSCREEN.
 // The End key aborts (abortKeyPressed in library.ks). It is looked at between the stages, and between the
@@ -67,6 +85,37 @@ CLEARSCREEN.
 resetAbort().
 PRINT "Press End to abort".
 LOCAL abortMessage IS "Aborted by the operator".
+
+// Burns earlier than this (the next minute) can't be flown.
+LOCAL minimumBurnLead IS 60.
+
+// Any search setting other than its default asks for the full search, even with a saved plan.
+LOCAL searchRequested IS NOT defaultStartOffset OR departureWindows <> 1 OR samplesPerWindow <> -1 OR tofSamples <> -1 OR searchDays <> -1.
+
+// The launch plan that case 1 saves. One that is no longer current is ignored (see above).
+LOCAL planPath IS "1:transferPlan.json".
+LOCAL savedPlan IS 0.
+IF EXISTS(planPath) SET savedPlan TO READJSON(planPath).
+IF savedPlan:ISTYPE("Lexicon") {
+	LOCAL staleNote IS "None".
+	IF NOT savedPlan:HASKEY("departureBody") OR NOT savedPlan:HASKEY("destination") OR NOT savedPlan:HASKEY("burnUT") {
+		SET staleNote TO "it is incomplete".
+	} ELSE IF savedPlan["departureBody"] <> SHIP:BODY:NAME {
+		SET staleNote TO "it departs from " + savedPlan["departureBody"].
+	} ELSE IF savedPlan["burnUT"] < TIME:SECONDS + minimumBurnLead {
+		SET staleNote TO "its burn time has passed".
+	}
+	IF staleNote <> "None" {
+		PRINT "Saved plan ignored: " + staleNote + ".".
+		SET savedPlan TO 0.
+	}
+}
+IF destinationName = "Default" AND savedPlan:ISTYPE("Lexicon") {
+	// A plan from before "target" was saved only has the destination.
+	IF savedPlan:HASKEY("target") SET destinationName TO savedPlan["target"].
+	ELSE SET destinationName TO savedPlan["destination"].
+	PRINT "Destination from the saved plan: " + destinationName + ".".
+}
 
 // The current target is carried as the object, not its name: two vessels can share a name.
 IF destinationName = "Default" {
@@ -76,8 +125,12 @@ IF destinationName = "Default" {
 }
 
 // With debug on (a global from library.ks), each step's results go to one CSV on the archive: the coarse
-// grid first, then Section,Name,Value rows (held back until the grid is written).
+// grid first, then Section,Name,Value rows (held back until the grid is written). Runs on the ground have their
+// own file, so that the run in orbit leaves the pad's log in place.
 GLOBAL transferGridFile IS "0:Logs/transferCalc porkchop.csv".
+IF SHIP:STATUS = "PRELAUNCH" OR SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED" {
+	SET transferGridFile TO "0:Logs/transferCalc pad porkchop.csv".
+}
 GLOBAL transferGridWritten IS FALSE.
 GLOBAL transferPendingLog IS LIST().
 // Real-world seconds each stage took (markTime), printed at the end and logged as "Timing" rows.
@@ -172,6 +225,18 @@ FUNCTION reportSOIPath {
 	}
 	RETURN soiCheck["problems"]:LENGTH.
 }
+// Why a current saved plan cannot be followed for this transfer, or "None".
+FUNCTION transferPlanProblem {
+	PARAMETER savedPlan.
+	PARAMETER toOrbitable.
+	PARAMETER targetOrbitable.
+
+	FOR requiredKey IN LIST("target", "soiExitUT", "flightTime", "totalDeltaV", "captureAltitude", "departureStep", "tofStep") {
+		IF NOT savedPlan:HASKEY(requiredKey) RETURN "it has no " + requiredKey.
+	}
+	IF savedPlan["destination"] <> toOrbitable:NAME OR savedPlan["target"] <> targetOrbitable:NAME RETURN "it is for " + savedPlan["target"].
+	RETURN "None".
+}
 // Prints how the game's prediction for a same-SOI node compares with the plan (checkNodeEncounter).
 // Returns the number of disagreements: an orbit more than 1 km from the plan's, and either a periapsis at a
 // destination body that is unsafe or more than half the capture radius from the plan, or (a vessel) an
@@ -218,7 +283,7 @@ FUNCTION reportNodeEncounter {
 IF debug {
 	IF connectionToKSC() AND EXISTS(transferGridFile) DELETEPATH(transferGridFile).
 	debugLine("Run", "start", "UT " + TIME:SECONDS + ", " + SHIP:NAME + " in " + SHIP:BODY:NAME + "'s SOI, " + SHIP:STATUS).
-	debugLogValues("Parameters", LEXICON("destinationName", destinationName, "startOffset", startOffset, "departureWindows", departureWindows,
+	debugLogValues("Parameters", LEXICON("destinationName", destinationName, "startOffset", startOffsetGiven, "departureWindows", departureWindows,
 		"samplesPerWindow", samplesPerWindow, "tofSamples", tofSamples, "sourceName", sourceName,
 		"parkingAltitude", parkingAltitude, "captureAltitude", captureAltitude, "searchDays", searchDays)).
 }
@@ -264,9 +329,6 @@ IF errorCode = "None" AND sameSOI {
 	}
 }
 
-// Burns earlier than this (the next minute) can't be flown.
-LOCAL minimumBurnLead IS 60.
-
 // Case 4, a ship already on an escape orbit: tSOI is pinned to the ship's own exit (orbitSpec["pinExit"]),
 // the departure axis is one sample, and the window is exitSpread seconds before that exit.
 LOCAL exitSpread IS 1800.
@@ -294,12 +356,6 @@ IF shipEscaping {
 	}
 }
 
-LOCAL window IS 0.
-IF errorCode = "None" {
-	SET window TO buildTransferWindow(endpoints, startOffset, departureWindows, samplesPerWindow, tofSamples, TRUE, searchSpan, departureCount).
-	SET errorCode TO window["error"].
-}
-
 // Which case: on the ground (1), in a bound orbit around the departure body (2), or same SOI (3).
 LOCAL orbitSpec IS 0.
 LOCAL shipInParkingOrbit IS FALSE.
@@ -313,7 +369,7 @@ IF errorCode = "None" AND NOT sameSOI {
 		ELSE PRINT "Ship not on " + fromOrbitable:NAME + ": no latitude floor.".
 		IF designAltitude < 0 {
 			SET designAltitude TO 50000.
-			IF fromOrbitable:ATM:EXISTS SET designAltitude TO fromOrbitable:ATM:HEIGHT + 30000.
+			IF fromOrbitable:ATM:EXISTS SET designAltitude TO fromOrbitable:ATM:HEIGHT + 40000.
 		}
 		SET orbitSpec TO designSpec(fromOrbitable, designAltitude, launchLatitude).
 		PRINT "On the ground: designing " + ROUND(designAltitude / 1000, 1) + " km orbit at " + fromOrbitable:NAME + ".".
@@ -334,9 +390,47 @@ IF errorCode = "None" AND NOT sameSOI {
 	}
 }
 
+// A saved plan is followed only from a parking orbit around the body it departs from.
+LOCAL followPlan IS FALSE.
+IF shipInParkingOrbit AND savedPlan:ISTYPE("Lexicon") {
+	LOCAL planNote IS transferPlanProblem(savedPlan, toOrbitable, targetOrbitable).
+	IF searchRequested SET planNote TO "search settings were given".
+	IF planNote = "None" SET followPlan TO TRUE.
+	ELSE PRINT "Saved plan not used: " + planNote + ". Full search.".
+}
+
+// The default start of the search (cases 1 and 2). Departures are SOI exit times, so even a burn made at once
+// departs a transit time later; on the ground the burn also has to wait for the launch.
+// padBurnLead, case 1: the least time from now to the burn. The search is held to padSearchSpare more than that.
+LOCAL padBurnLead IS 0.
+LOCAL padSearchSpare IS 3600.
+// The start a full search would default to, also named in the message after following a plan.
+LOCAL fullSearchOffset IS startOffset.
+IF errorCode = "None" AND orbitSpec:ISTYPE("Lexicon") AND NOT shipEscaping {
+	LOCAL sunBody IS firstCommonBody(fromOrbitable, toOrbitable).
+	IF orbitSpec["mode"] = "design" {
+		SET padBurnLead TO ABS(fromOrbitable:ROTATIONPERIOD) + 20 * 60.
+		SET fullSearchOffset TO typicalTransitTime(fromOrbitable, toOrbitable, sunBody, orbitSpec["radius"]) + padBurnLead + padSearchSpare.
+	} ELSE {
+		SET fullSearchOffset TO typicalTransitTime(fromOrbitable, toOrbitable, sunBody, orbitSpec["periapsisRadius"]) + 120.
+	}
+	IF defaultStartOffset AND NOT followPlan SET startOffset TO fullSearchOffset.
+}
+
+LOCAL window IS 0.
+IF errorCode = "None" {
+	SET window TO buildTransferWindow(endpoints, startOffset, departureWindows, samplesPerWindow, tofSamples, TRUE, searchSpan, departureCount).
+	SET errorCode TO window["error"].
+}
+
 IF errorCode = "None" {
 	IF HASNODE AND (shipEscaping OR shipInParkingOrbit OR sameSOI) {
 		PRINT "Note: " + ALLNODES:LENGTH + " maneuver node(s) exist; they may change the predicted orbit.".
+	}
+
+	// The capture altitude the plan was made for, unless one is given.
+	IF followPlan {
+		IF captureAltitude < 0 SET captureAltitude TO savedPlan["captureAltitude"].
 	}
 
 	LOCAL captureRadius IS 0.
@@ -356,49 +450,75 @@ IF errorCode = "None" {
 	}
 
 	IF debug {
-		debugLogValues("Setup", LEXICON("captureRadius", captureRadius, "shipInParkingOrbit", shipInParkingOrbit,
+		debugLogValues("Setup", LEXICON("captureRadius", captureRadius, "shipInParkingOrbit", shipInParkingOrbit, "startOffset", startOffset,
 			"launchLatitude", launchLatitude, "designAltitude", designAltitude)).
 		debugLogValues("Window", window).
 		IF orbitSpec:ISTYPE("Lexicon") debugLogValues("Orbit spec", orbitSpec).
 	}
 
 	// Between bodies the coarse stages use the quick ejection search; the winner is re-priced with the full one.
+	// Case 1 only (set below): designing a parking orbit.
+	LOCAL designing IS FALSE.
 	LOCAL quickDelegate IS 0.
 	LOCAL fullDelegate IS 0.
 	IF sameSOI {
 		PRINT fromOrbitable:NAME + " -> " + toOrbitable:NAME + " (same SOI).".
 		SET quickDelegate TO bindSameSOIDeltaV(fromOrbitable, toOrbitable, captureRadius, window["startTime"]).
 		SET fullDelegate TO quickDelegate.
+	} ELSE IF orbitSpec["mode"] = "design" {
+		// On the pad the burn has to be late enough to launch first: a rotation for the launch site to reach the
+		// plane, and the ascent. The search alone is held to that, with an hour to spare, since the full-precision
+		// price moves the transit time a little; the result is checked against padBurnLead itself.
+		SET designing TO TRUE.
+		LOCAL searchSpec IS orbitSpec:COPY.
+		SET searchSpec["earliestBurnUT"] TO TIME:SECONDS + padBurnLead + padSearchSpare.
+		PRINT fromOrbitable:NAME + " -> " + toOrbitable:NAME + " (around " + window["sunBody"]:NAME + ").".
+		PRINT "Burns less than " + timeToString(padBurnLead) + " from now are rejected.".
+		SET quickDelegate TO bindTransferDeltaV(fromOrbitable, toOrbitable, window["sunBody"], searchSpec, captureRadius, ejectionPrecision("quick")).
+		SET fullDelegate TO bindTransferDeltaV(fromOrbitable, toOrbitable, window["sunBody"], orbitSpec, captureRadius, ejectionPrecision("full")).
 	} ELSE {
 		PRINT fromOrbitable:NAME + " -> " + toOrbitable:NAME + " (around " + window["sunBody"]:NAME + ").".
 		SET quickDelegate TO bindTransferDeltaV(fromOrbitable, toOrbitable, window["sunBody"], orbitSpec, captureRadius, ejectionPrecision("quick")).
 		SET fullDelegate TO bindTransferDeltaV(fromOrbitable, toOrbitable, window["sunBody"], orbitSpec, captureRadius, ejectionPrecision("full")).
 	}
 
+	IF NOT followPlan PRINT "Search starts " + timeToString(startOffset) + " from now.".
 	PRINT searchWindowLine(window).
 
-	// Coarse grid over the whole search window.
+	// What gets refined, and the first steps of the refinement: the best coarse cell of each window, with the grid
+	// spacing, or the saved plan's own departure and flight time, with a quarter of the spacing it was found on.
+	LOCAL coarseCandidates IS 0.
+	LOCAL climbDepartureStep IS window["departureStep"].
+	LOCAL climbFlightStep IS window["tofStep"].
 	markTime("Setup").
-	LOCAL grid IS porkchopGrid(quickDelegate, window).
-	markTime("Coarse grid").
-	PRINT "Grid: " + grid["totalCells"] + " cells.".
-	PRINT motionTypeSummary(grid, TRUE).
-	FOR reasonLine IN failureReasonLines(grid) {
-		PRINT "Failed - " + reasonLine.
-	}
+	IF followPlan {
+		PRINT "Following the saved plan: no grid.".
+		SET coarseCandidates TO LEXICON(0, LEXICON("departureTime", savedPlan["soiExitUT"], "flightTime", savedPlan["flightTime"])).
+		SET climbDepartureStep TO savedPlan["departureStep"] / 4.
+		SET climbFlightStep TO savedPlan["tofStep"] / 4.
+		IF debug debugLogValues("Saved plan", savedPlan).
+	} ELSE {
+		// Coarse grid over the whole search window.
+		LOCAL grid IS porkchopGrid(quickDelegate, window).
+		markTime("Coarse grid").
+		PRINT "Grid: " + grid["totalCells"] + " cells.".
+		PRINT motionTypeSummary(grid, TRUE).
+		FOR reasonLine IN failureReasonLines(grid) {
+			PRINT "Failed - " + reasonLine.
+		}
 
-	// The best coarse cell in each window is what gets refined.
-	LOCAL coarseCandidates IS porkchopBestPerBand(grid).
+		SET coarseCandidates TO porkchopBestPerBand(grid).
 
-	IF debug {
-		writePorkchopCsv(grid, window, transferGridFile, fromOrbitable, toOrbitable).
-		debugFlush().
-		debugLogValues("Coarse grid", LEXICON("cells", grid["totalCells"], "motionTypes", motionTypeSummary(grid), "failureReasons", grid["failureReasonCounts"],
-			"minDeltaV", grid["minDeltaV"]["value"], "minDepartureTime", grid["minDeltaV"]["departureTime"],
-			"minTimeOfFlight", grid["minDeltaV"]["timeOfFlight"], "gameSeconds", grid["duration"], "realSeconds", grid["realDuration"],
-			"csv", transferGridFile)).
-		FOR band IN coarseCandidates:KEYS {
-			debugLogValues("Best coarse cell, window " + band, coarseCandidates[band]).
+		IF debug {
+			writePorkchopCsv(grid, window, transferGridFile, fromOrbitable, toOrbitable).
+			debugFlush().
+			debugLogValues("Coarse grid", LEXICON("cells", grid["totalCells"], "motionTypes", motionTypeSummary(grid), "failureReasons", grid["failureReasonCounts"],
+				"minDeltaV", grid["minDeltaV"]["value"], "minDepartureTime", grid["minDeltaV"]["departureTime"],
+				"minTimeOfFlight", grid["minDeltaV"]["timeOfFlight"], "gameSeconds", grid["duration"], "realSeconds", grid["realDuration"],
+				"csv", transferGridFile)).
+			FOR band IN coarseCandidates:KEYS {
+				debugLogValues("Best coarse cell, window " + band, coarseCandidates[band]).
+			}
 		}
 	}
 
@@ -411,6 +531,8 @@ IF errorCode = "None" {
 	// step or more outside it no longer sees the departures inside.
 	LOCAL windowStartUT IS window["departureStart"].
 	LOCAL windowEndUT IS window["departureEnd"].
+	// A plan from a longer search can depart after the window of this run: the window is stretched to hold it.
+	IF followPlan SET windowEndUT TO MAX(windowEndUT, savedPlan["soiExitUT"] + savedPlan["departureStep"]).
 	LOCAL boundedDelegate IS {
 		PARAMETER departureUT.
 		PARAMETER flightTime.
@@ -425,11 +547,11 @@ IF errorCode = "None" {
 		LOCAL seed IS coarseCandidates[band].
 		LOCAL climbed IS hillClimb2D(boundedDelegate,		// already-bound delegate, held to the window
 			seed["departureTime"], seed["flightTime"],		// initial guesses, from the coarse pass - both absolute (seconds)
-			window["departureStep"], window["tofStep"],		// initial step size, in seconds
+			climbDepartureStep, climbFlightStep,				// initial step size, in seconds
 			"", 20, hillClimbRatio).						// log, iterationMax, smallestStepRatio
 		IF abortKeyPressed() BREAK.
 		LOCAL refined IS newtonRefine2D(boundedDelegate, climbed["finalGuess1"], climbed["finalGuess2"], climbed["finalValue"],
-			window["departureStep"] / 2 ^ hillClimbRatio, window["tofStep"] / 2 ^ hillClimbRatio, 2).
+			climbDepartureStep / 2 ^ hillClimbRatio, climbFlightStep / 2 ^ hillClimbRatio, 2).
 		PRINT "  " + climbed["iteration"] + " climb steps + " + refined["steps"] + " Newton steps.".
 		IF debug {
 			debugLogValues("Hill climb, window " + band, climbed).
@@ -443,6 +565,7 @@ IF errorCode = "None" {
 		SET errorCode TO abortMessage.
 	} ELSE IF bestOverall["finalValue"] >= invalidDeltaV {
 		SET errorCode TO "No valid transfer was found in the search window.".
+		IF designing SET errorCode TO "No transfer in the window burns late enough to launch for. Search more windows.".
 	} ELSE {
 		// finalGuess1 is tSOI (case 3: the burn time), a UT; finalGuess2 is the flight time.
 		LOCAL reportTSOI IS MAX(windowStartUT, MIN(windowEndUT, bestOverall["finalGuess1"])).
@@ -453,6 +576,9 @@ IF errorCode = "None" {
 		markTime("Full-precision pricing").
 		LOCAL soiProblems IS 0.
 		LOCAL nodeDisagreements IS 0.
+		LOCAL nodeVerified IS FALSE.
+		// For the final message.
+		LOCAL reportBurnUT IS 0.
 		IF debug {
 			debugLogValues("Winner", LEXICON("departureTime", reportTSOI, "flightTime", reportTimeOfFlight, "deltaV", reportDV)).
 			debugLogValues("Full-precision pricing of the winner", reportStats).
@@ -461,9 +587,12 @@ IF errorCode = "None" {
 		IF abortKeyPressed() {
 			// No phase lock, node or launch plan.
 			SET errorCode TO abortMessage.
+		} ELSE IF designing AND reportDV >= invalidDeltaV {
+			SET errorCode TO "The winning transfer could not be priced in full: no launch plan.".
 		} ELSE IF sameSOI {
 			// Case 3: the burn is at the departure time itself.
 			LOCAL departure IS reportStats["Ejection"].
+			SET reportBurnUT TO departure["burnUT"].
 			// The ship's predicted position at arrival before the node, for checkNodeEncounter.
 			LOCAL plannedArrival IS departure["burnUT"] + reportTimeOfFlight.
 			LOCAL shipBeforeNode IS POSITIONAT(SHIP, plannedArrival).
@@ -515,8 +644,10 @@ IF errorCode = "None" {
 				SET reportDV TO timed["deltaV"].
 				SET reportStats TO timed["stats"].
 				LOCAL ejection IS reportStats["Ejection"].
+				SET reportBurnUT TO ejection["burnUT"].
 				LOCAL nodeResult IS addEjectionNode(ejection).
 				IF debug debugLogValues("Node", nodeResult).
+				SET nodeVerified TO nodeResult["verified"].
 				PRINT "Node set: burn in " + timeToString(ejection["burnUT"] - TIME:SECONDS) + ", " + ROUND(ejection["deltaV"], 1) + " m/s.".
 				PRINT "  pro " + ROUND(nodeResult["prograde"], 1) + ", norm " + ROUND(nodeResult["normal"], 1) + ", rad " + ROUND(nodeResult["radial"], 1) + " m/s.".
 				IF NOT nodeResult["verified"] {
@@ -593,30 +724,23 @@ IF errorCode = "None" {
 			PRINT "  (check residual " + ROUND(designed["verificationResidual"], 6) + " deg)".
 
 			// Save the plan on the ship's own disk for a launch script (READJSON). The burn is one transit time
-			// before tSOI; in the closed-form case the hyperbola is rebuilt from the orbit radius and the excess speed.
-			LOCAL planMu IS fromOrbitable:MU.
+			// before tSOI.
 			LOCAL planRadius IS orbitSpec["radius"].
-			LOCAL planVInfinity IS 0.
-			LOCAL planTransit IS 0.
-			IF designed["ejection"]:ISTYPE("Lexicon") {
-				SET planVInfinity TO designed["ejection"]["vInfinity"].
-				SET planTransit TO designed["ejection"]["transitTime"].
-			} ELSE {
-				LOCAL parkSpeed IS SQRT(planMu / planRadius).
-				SET planVInfinity TO SQRT(MAX(0, (designed["deltaV"] + parkSpeed) ^ 2 - 2 * planMu / planRadius)).
-				IF planVInfinity > 0 {
-					LOCAL planEccentricity IS 1 + planRadius * planVInfinity ^ 2 / planMu.
-					LOCAL planSemiLatus IS planRadius * (1 + planEccentricity).
-					LOCAL planEdgeAnomaly IS ARCCOS(MAX(-1, MIN(1, (planSemiLatus / fromOrbitable:SOIRADIUS - 1) / planEccentricity))).
-					SET planTransit TO hyperbolaTransitTime(planMu, planVInfinity, planEccentricity, 0, planEdgeAnomaly).
-				}
-			}
+			LOCAL planClimb IS designedTransit(designed, planRadius, fromOrbitable).
+			LOCAL planVInfinity IS planClimb["vInfinity"].
+			LOCAL planTransit IS planClimb["transitTime"].
 			LOCAL planBurnUT IS reportTSOI - planTransit.
+			SET reportBurnUT TO planBurnUT.
+			PRINT "Ejection burn:  in " + timeToString(planBurnUT - TIME:SECONDS).
 			LOCAL launchPlan IS LEXICON(
 				"version", 1,
 				"createdUT", TIME:SECONDS,
 				"departureBody", fromOrbitable:NAME,
 				"destination", toOrbitable:NAME,
+				"target", targetOrbitable:NAME,
+				"captureAltitude", captureAltitude,
+				"departureStep", window["departureStep"],
+				"tofStep", window["tofStep"],
 				"burnUT", planBurnUT,
 				"burnCalendar", TIME(planBurnUT):CALENDAR,
 				"burnClock", TIME(planBurnUT):CLOCK,
@@ -637,18 +761,22 @@ IF errorCode = "None" {
 				"launchLatitude", launchLatitude).
 			IF debug debugLogValues("Launch plan", launchPlan).
 
-			LOCAL planFile IS "1:transferPlan.json".
-			// the old plan is removed first, so that its room counts. The file is about 5.3 kB.
-			IF EXISTS(planFile) DELETEPATH(planFile).
-			IF VOLUME(1):FREESPACE < 6000 {
-				PRINT "Local disk full: plan not saved.".
+			IF planBurnUT < TIME:SECONDS + padBurnLead {
+				SET errorCode TO "The burn is too soon to launch for: no launch plan saved.".
+				PRINT errorCode.
 			} ELSE {
-				WRITEJSON(launchPlan, planFile).
-				PRINT "Saved launch plan: " + planFile.
+				// the old plan is removed first, so that its room counts. The file is about 6.3 kB.
+				IF EXISTS(planPath) DELETEPATH(planPath).
+				IF VOLUME(1):FREESPACE < 7000 {
+					PRINT "Local disk full: plan not saved.".
+				} ELSE {
+					WRITEJSON(launchPlan, planPath).
+					PRINT "Saved launch plan: " + planPath.
+				}
 			}
 		}
 
-		IF NOT abortRequested {
+		IF NOT abortRequested AND errorCode = "None" {
 			PRINT "".
 			IF sameSOI {
 				PRINT "Departure " + distanceToString(reportStats["Ejection"]["deltaV"]) + "/s + arrival " + distanceToString(reportStats["Arrival Delta V"]) + "/s.".
@@ -663,9 +791,24 @@ IF errorCode = "None" {
 			PRINT "Complete".
 			WAIT 0.5.
 
-			SET loopMessage TO fromOrbitable:NAME + " -> " + toOrbitable:NAME + " " + ROUND(reportDV) + "m/s in " + durationToUnitString(reportTimeOfFlight).
+			SET loopMessage TO fromOrbitable:NAME + " -> " + toOrbitable:NAME + " " + ROUND(reportDV) + "m/s, burn in " + timeToString(reportBurnUT - TIME:SECONDS).
 			IF soiProblems > 0 SET loopMessage TO loopMessage + " (SOI WARNING)".
 			IF nodeDisagreements > 0 SET loopMessage TO loopMessage + " (NODE CHECK WARNING)".
+			IF followPlan AND errorCode = "None" {
+				PRINT "Total: plan " + ROUND(savedPlan["totalDeltaV"]) + " m/s, this node " + ROUND(reportDV) + " m/s.".
+				LOCAL overPlan IS reportDV > 1.05 * savedPlan["totalDeltaV"].
+				IF overPlan {
+					PRINT "WARNING: over 5% above the plan. For a full search, give startOffset " + ROUND(fullSearchOffset) + ".".
+					SET loopMessage TO loopMessage + " (OVER PLAN)".
+				}
+				// A node with a warning keeps the plan, so that it can be tried again.
+				IF overPlan OR soiProblems > 0 OR nodeDisagreements > 0 OR NOT nodeVerified {
+					PRINT "The saved plan is kept.".
+				} ELSE {
+					DELETEPATH(planPath).
+					PRINT "The saved plan is used up and deleted.".
+				}
+			}
 		}
 	}
 }
