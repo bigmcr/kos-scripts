@@ -825,6 +825,11 @@ FUNCTION syncScripts {
 			SET keepFree TO MAX(0, dataBufferBytes - dataFileBytes()) + manifestRoomBytes.
 		}
 		IF installScript(eachName, buildFiles[eachName], keepFree) {
+			// the boot file comes first, so that the scripts after it can use the room of the copy made at launch
+			IF eachName = "boot" {
+				SET CORE:BOOTFILENAME TO "/boot.ksm".
+				removeLaunchBootCopy().
+			}
 			SET installed[eachName] TO buildFiles[eachName]["fingerprint"].
 			IF hadBefore:HASKEY(eachName) SET updatedCount TO updatedCount + 1.
 			ELSE SET newCount TO newCount + 1.
@@ -849,6 +854,7 @@ FUNCTION syncScripts {
 	// the boot file is always started from here
 	IF installed:HASKEY("boot") {
 		IF CORE:BOOTFILENAME <> "/boot.ksm" SET CORE:BOOTFILENAME TO "/boot.ksm".
+		removeLaunchBootCopy().
 	}
 	LOCAL manifestSaved IS writeManifest(installed, state["build"]["kos"]).
 	IF EXISTS(journalPath) DELETEPATH(journalPath).
@@ -873,6 +879,29 @@ FUNCTION syncScripts {
 	SET outcome["message"] TO message.
 	RETURN outcome.
 }
+// Remove Launch Boot Copy
+// When a ship is launched, kOS copies the source of its boot file to 1:boot/boot.ks. Once the processor starts from
+// /boot.ksm instead, that copy is never run again, so it is deleted, and the folder with it if nothing else is in it.
+// Nothing is deleted unless the processor is set to start from /boot.ksm and that file is on the local drive, so the
+// ship always has a boot file.
+// Passed the following:
+//			no arguments
+// Returns the following:
+//			nothing
+FUNCTION removeLaunchBootCopy {
+	IF CORE:BOOTFILENAME <> "/boot.ksm" RETURN.
+	IF NOT EXISTS("1:boot.ksm") RETURN.
+	// looked up in the list of files, because EXISTS("1:boot") would also find boot.ksm
+	IF NOT CORE:VOLUME:FILES:HASKEY("boot") RETURN.
+	IF CORE:VOLUME:FILES["boot"]:ISFILE RETURN.
+	IF EXISTS("1:boot/boot.ks") DELETEPATH("1:boot/boot.ks").
+	LOCAL folderEmpty IS TRUE.
+	FOR item IN CORE:VOLUME:FILES["boot"] {
+		SET folderEmpty TO FALSE.
+	}
+	IF folderEmpty DELETEPATH("1:boot").
+}
+
 // Wipe Local Scripts
 // Deletes every script on the local drive (.ks and .ksm files), the manifest, the update leftovers and the .json files
 // that other scripts saved, so that a fresh copy from the archive has all of the room. Other files (the command history
@@ -912,6 +941,9 @@ setTerminalSize().
 LOCAL loopFound TO TRUE.
 
 isStock().
+
+// ships that were set up before this was done still have the copy of boot.ks that kOS made when they were launched
+removeLaunchBootCopy().
 
 // default to running on the local drive, if all the files are loaded already
 FOR criticalFileName IN criticalFileNames {
