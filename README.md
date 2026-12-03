@@ -6,7 +6,7 @@ You do not run the scripts one at a time with `RUN`. Instead, a boot file starts
 
 ## How it works
 
-1. **Boot.** Set the kOS processor's boot file to `boot.ks` (the one in the `boot` folder). When the vessel loads, `boot.ks` opens the terminal, copies the scripts it needs from the archive (`0:`) to the ship's local drive (`1:`), and then starts `loop.ks`. It also keeps track of which scripts it copied, so later changes on the archive can be pulled in with the `update` command.
+1. **Boot.** Set the kOS processor's boot file to `boot.ks` (the one in the `boot` folder). When the vessel loads, `boot.ks` opens the terminal, copies the scripts it needs from the archive (`0:`) to the ship's local drive (`1:`), and then starts `loop.ks`. It also keeps track of which scripts it copied, so later changes on the archive can be pulled in with the `update` command. After the first boot the ship starts from the compiled `boot.ksm`, and the copy of `boot.ks` that kOS put on the drive at launch is deleted to save room.
 2. **The interface.** `loop.ks` takes over the terminal. The top of the screen always shows the main status area, and below it is a display that depends on the current mode (orbit, resources, engines, and so on). Anything you type appears at the input line.
 3. **Run things.** Type a script name, or one of `loop`'s built-in commands, and press Enter.
 
