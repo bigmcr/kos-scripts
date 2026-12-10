@@ -190,7 +190,20 @@ IF planError = "None" {
 	}
 	LOCAL totalDv IS (targetVelocity - firstVelocity):MAG.
 	IF planError = "None" AND totalDv < 1 SET planError TO "There is almost no delta V to burn".
-	IF planError = "None" SET planError TO burnFeasibilityError(usedStages, totalDv).
+	// the stage list of the plan: the vehicle model's if it is used and gives one (as in Exec), otherwise shipInfo's
+	LOCAL planStageList IS LIST().
+	LOCAL vehicleDeltaV IS -1.
+	IF planError = "None" AND usedStages:LENGTH > 0 {
+		LOCAL vehiclePlan IS vehicleBurnPlan().
+		IF vehiclePlan["Error"] = "None" {
+			SET planStageList TO vehiclePlan["Stages"].
+			SET vehicleDeltaV TO vehiclePlan["DeltaV"].
+			PRINT "Vehicle model: used (" + planStageList:LENGTH + " stages)".
+			FOR vehicleNote IN vehiclePlan["Notes"] PRINT vehicleNote.
+		} ELSE PRINT "Vehicle model: not used (" + vehiclePlan["Error"] + ")".
+	}
+	IF planStageList:LENGTH = 0 SET planStageList TO burnStageList(usedStages, 0, usedStages:LENGTH - 1, 0.15, 1.2, burnThrottleFloor).
+	IF planError = "None" SET planError TO burnFeasibilityError(usedStages, totalDv, vehicleDeltaV).
 
 	IF planError = "None" {
 		LOCAL sunDirection IS V(0, 0, 0).
@@ -205,7 +218,7 @@ IF planError = "None" {
 			"v0", firstVelocity,
 			"u", (targetVelocity - firstVelocity):NORMALIZED,
 			"total", totalDv,
-			"stageList", burnStageList(usedStages, 0, usedStages:LENGTH - 1, 0.15, 1.2),
+			"stageList", planStageList,
 			"rLimit", centralBody:RADIUS + lowestAltitude,
 			"sunDirection", sunDirection,
 			"soiLimit", soiLimit,

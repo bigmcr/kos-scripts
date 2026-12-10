@@ -217,7 +217,7 @@ IF (mode <> "Done") {
 
 	LOCAL engineLit IS FALSE.					// whether the main engines have been commanded on and are producing thrust
 	LOCAL minThrottle IS 0.						// the highest minimum throttle of the engines in use
-	LOCAL throttleFloor IS 0.05.				// the lowest throttle that is commanded when burning
+	LOCAL throttleFloor IS burnThrottleFloor.	// (library.ks) the lowest throttle that is commanded when burning
 	LOCAL fixedThrust IS FALSE.					// whether the engines cannot be throttled down to the planned thrust
 	LOCAL everThrust IS FALSE.					// whether the engines of the current stage have been seen producing thrust
 	LOCAL noThrustSince IS -1.
@@ -267,7 +267,7 @@ IF (mode <> "Done") {
 			LOCAL lowestLimit IS shipInfo["CurrentStage"]["LowestThrustLimit"].
 			SET minThrottle TO shipInfo["CurrentStage"]["HighestMinThrottle"].
 			SET fixedThrust TO NOT shipInfo["CurrentStage"]["Throttleable"] OR minThrottle >= thrustFraction.
-			SET throttleFloor TO MAX(minThrottle, 0.05).
+			SET throttleFloor TO MAX(minThrottle, burnThrottleFloor).
 			SET limiterNote TO "".
 			IF lowestLimit < 100 SET limiterNote TO "Engine thrust limit is " + ROUND(lowestLimit, 1) + "%".
 

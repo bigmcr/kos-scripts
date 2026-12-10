@@ -26,6 +26,7 @@ IF burnWithRCS {
 LOCAL pointingError IS 1.0.										// Allowed pointing error, in degrees
 LOCAL errorCode IS "None".
 updateShipInfo().
+// The vehicle model (libraryVehicle.ks, loaded by loop) plans the burn's stages, drop tanks and parallel stages included
 
 IF (NOT HASNODE) SET errorCode TO "No Maneuver Node Present!".
 IF NOT burnWithRCS {
@@ -51,7 +52,16 @@ IF burnWithRCS {
 }
 
 // Check that the burn can be done at all (enough delta V, engines that can ignite, engines facing forward) before anything starts
-IF errorCode = "None" AND NOT burnWithRCS SET errorCode TO burnFeasibilityError(usedStages, NEXTNODE:DELTAV:MAG).
+// (With the vehicle model the delta V that the ship has is the model's, which counts drop tanks. The model is built again below, after the
+// thrust limiters are set, since they change the thrust and the flow but not the delta V.)
+IF errorCode = "None" AND NOT burnWithRCS {
+	LOCAL vehicleDeltaV IS -1.
+	IF usedStages:LENGTH > 0 {
+		LOCAL feasibilityPlan IS vehicleBurnPlan().
+		IF feasibilityPlan["Error"] = "None" SET vehicleDeltaV TO feasibilityPlan["DeltaV"].
+	}
+	SET errorCode TO burnFeasibilityError(usedStages, NEXTNODE:DELTAV:MAG, vehicleDeltaV).
+}
 
 // Thrust limiters (engine burns). The limiters of the engines of every used stage are first set to 100 % for the highest, with the others in
 // the same ratio, each on a multiple of 0.5 % (normalizeThrustLimits, library.ks). A burn that is short at full thrust is then stretched by
@@ -188,15 +198,48 @@ IF errorCode = "None" {
 	LOCAL stageReactionTime IS 0.15.
 	LOCAL stageCommandTime IS 1.2.
 
-	FOR stageNumber IN RANGE(0, usedStages:LENGTH) {
-		SET Isp TO usedStages[stageNumber]["Isp"].
-		SET T TO usedStages[stageNumber]["Thrust"].
-		SET m_dry TO usedStages[stageNumber]["CurrentMass"] - usedStages[stageNumber]["FuelMass"].
-		SET m_wet TO usedStages[stageNumber]["CurrentMass"].
+	// The stages that the plan (the times, the solver's stage list and the Maneuver.csv columns) is made from. Usually shipInfo's stages, which
+	// burn one after the other. They are the model's (vehicleBurnPlan, libraryVehicle.ks), which knows drop
+	// tanks, parallel stages and engines that light later: each is a stretch of constant thrust, and the mass of a stage is that of the whole ship
+	// at its start. They have the same keys as shipInfo's stages that the plan reads, and "Gap" (s with no thrust before the stage: when
+	// there is no "Gap", it is worked out from the stage numbers below). If the model gives no stages the plan is made from shipInfo's.
+	LOCAL planStages IS usedStages.
+	LOCAL vehiclePlan IS LEXICON().
+	LOCAL vehicleStatus IS "not used".
+	LOCAL vehiclePlanUsed IS FALSE.
+	IF NOT burnWithRCS AND usedStages:LENGTH > 0 {
+		SET vehiclePlan TO vehicleBurnPlan(LEXICON("Reaction", stageReactionTime, "Command", stageCommandTime)).
+		IF vehiclePlan["Error"] = "None" {
+			SET planStages TO LIST().
+			LOCAL modelDeltaVBefore IS 0.
+			FOR modelStage IN vehiclePlan["Stages"] {
+				LOCAL modelExhaust IS modelStage["thrust"] / modelStage["flowRate"].
+				planStages:ADD(LEXICON("Isp", modelExhaust / g_0, "Thrust", modelStage["thrust"], "CurrentMass", modelStage["wetMass"],
+					"FuelMass", modelStage["propellant"], "mDot", modelStage["flowRate"], "DeltaVPrev", modelDeltaVBefore,
+					"Throttleable", modelStage["throttleable"], "Gap", modelStage["gap"], "Number", 0)).
+				SET modelDeltaVBefore TO modelDeltaVBefore + modelExhaust * LN(modelStage["wetMass"] / (modelStage["wetMass"] - modelStage["propellant"])).
+			}
+			SET vehicleStatus TO "used (" + planStages:LENGTH + " stages)".
+			SET vehiclePlanUsed TO TRUE.
+		} ELSE SET vehicleStatus TO "not used (" + vehiclePlan["Error"] + ")".
+	}
+	IF NOT suppressPrinting {
+		PRINT "Vehicle model: " + vehicleStatus.
+		IF vehiclePlanUsed {
+			FOR vehicleNote IN vehiclePlan["Notes"] PRINT vehicleNote.
+			IF vehiclePlan["StartDelay"] > 0.5 PRINT "The vehicle model expects the first thrust " + ROUND(vehiclePlan["StartDelay"], 1) + " s after the ignition command (engines that need a separation first); the ignition is planned that much earlier".
+		}
+	}
+
+	FOR stageNumber IN RANGE(0, planStages:LENGTH) {
+		SET Isp TO planStages[stageNumber]["Isp"].
+		SET T TO planStages[stageNumber]["Thrust"].
+		SET m_dry TO planStages[stageNumber]["CurrentMass"] - planStages[stageNumber]["FuelMass"].
+		SET m_wet TO planStages[stageNumber]["CurrentMass"].
 		SET v_e TO Isp * g_0.
 		SET dV_avail TO v_e*LN(m_wet/m_dry).
-		SET m_dot TO usedStages[stageNumber]["mDot"].
-		SET dv_prev TO usedStages[stageNumber]["DeltaVPrev"].
+		SET m_dot TO planStages[stageNumber]["mDot"].
+		SET dv_prev TO planStages[stageNumber]["DeltaVPrev"].
 		SET dV_req_stage TO MIN(MAX(dV_req-dV_prev,0),dV_avail).
 		SET ign_after_t_0 TO dV_prev>dV_req/2.
 		SET dv_before_t_0 TO MIN( dV_avail, dV_req / 2 - dv_Prev).
@@ -208,7 +251,9 @@ IF errorCode = "None" {
 
 		// the time with no thrust while the ship stages
 		IF stageNumber > 0 AND dV_req_stage > 0 {
-			LOCAL stageGapTime IS stagingGap(usedStages[stageNumber - 1]["Number"] - usedStages[stageNumber]["Number"], stageReactionTime, stageCommandTime).
+			LOCAL stageGapTime IS 0.
+			IF planStages[stageNumber]:HASKEY("Gap") SET stageGapTime TO planStages[stageNumber]["Gap"].
+			ELSE SET stageGapTime TO stagingGap(planStages[stageNumber - 1]["Number"] - planStages[stageNumber]["Number"], stageReactionTime, stageCommandTime).
 			SET t_total TO t_total + stageGapTime.
 			IF dV_before_t_0 > 0 SET t_ign TO t_ign + stageGapTime.				// the staging happens before the node
 		}
@@ -230,6 +275,14 @@ IF errorCode = "None" {
 	}
 
 	IF lowestUsedStage = -1 SET lowestUsedStage TO 0.
+
+	// The vehicle model's start delay: the time from the ignition command to the first thrust (staging, the ignition delay, engines that need
+	// to start). The ignition command is given that much earlier, and the burn takes that much longer from the command to its end. The
+	// stage gaps above are between stages and do not include it. The solver is told the same (ignitionDelay below).
+	LOCAL startDelayTime IS 0.
+	IF vehiclePlanUsed SET startDelayTime TO MAX(vehiclePlan["StartDelay"], 0).
+	SET t_ign TO t_ign + startDelayTime.
+	SET t_total TO t_total + startDelayTime.
 
 	// The end of the burn is throttled down, so that the burn can stop on the remaining delta V instead of overshooting it.
 	// While the remaining delta V is less than taperTime seconds of full thrust, the throttle is the remaining time divided by
@@ -254,11 +307,11 @@ IF errorCode = "None" {
 		SET taperTime TO 1.
 	}
 
-	SET a_i TO usedStages[lowestUsedStage]["Thrust"] / usedStages[lowestUsedStage]["CurrentMass"].
-	SET a_f TO usedStages[highestUsedStage]["Thrust"]/(usedStages[highestUsedStage]["CurrentMass"]*e^(-dV_req_stage_stg[highestUsedStage]/v_e_stg[highestUsedStage])).
+	SET a_i TO planStages[lowestUsedStage]["Thrust"] / planStages[lowestUsedStage]["CurrentMass"].
+	SET a_f TO planStages[highestUsedStage]["Thrust"]/(planStages[highestUsedStage]["CurrentMass"]*e^(-dV_req_stage_stg[highestUsedStage]/v_e_stg[highestUsedStage])).
 
 	LOCAL taperExtra IS 0.
-	IF usedStages[highestUsedStage]["Throttleable"] AND taperTime * a_f > finishDv SET taperExtra TO taperTime * (LN(taperTime * a_f / finishDv) - 1).
+	IF planStages[highestUsedStage]["Throttleable"] AND taperTime * a_f > finishDv SET taperExtra TO taperTime * (LN(taperTime * a_f / finishDv) - 1).
 	SET t_total TO t_total + taperExtra.
 
 	// A node on a later patch (around another body: the ship will change sphere of influence before the node) is not prepared from here. What
@@ -416,8 +469,23 @@ IF errorCode = "None" {
 		SET solverSnapshot TO orbitSnapshot.
 		SET solverSkip TO burnSnapshotError(solverSnapshot, t_ign, t_total).
 		IF solverSkip = "None" {
-			LOCAL solverOptions IS LEXICON("ignitionLead", t_ign, "taperTime", taperTime, "finishDv", finishDv, "abort", executeStopOrSample@, "stages", burnStageList(usedStages, lowestUsedStage, highestUsedStage, stageReactionTime, stageCommandTime)).
-			SET solverSpec TO burnSolveSpec(solverSnapshot, nodeDeltaV(), usedStages[lowestUsedStage]["Thrust"], usedStages[lowestUsedStage]["mDot"], usedStages[lowestUsedStage]["CurrentMass"], solverOptions).
+			LOCAL solverFloor IS burnThrottleFloor.
+			IF burnWithRCS SET solverFloor TO 0.									// RCS has no minimum throttle (see the burn loop)
+			// the solver's stages: the model's (a copy of those that the burn uses, with no gap before the first) or shipInfo's
+			LOCAL solverStages IS LIST().
+			IF vehiclePlanUsed {
+				FROM {LOCAL modelIndex IS lowestUsedStage.} UNTIL modelIndex > highestUsedStage STEP {SET modelIndex TO modelIndex + 1.} DO {
+					solverStages:ADD(vehiclePlan["Stages"][modelIndex]:COPY()).
+				}
+				SET solverStages[0]["gap"] TO 0.
+			} ELSE SET solverStages TO burnStageList(planStages, lowestUsedStage, highestUsedStage, stageReactionTime, stageCommandTime, solverFloor).
+			LOCAL solverOptions IS LEXICON("ignitionLead", t_ign, "taperTime", taperTime, "finishDv", finishDv, "abort", executeStopOrSample@, "stages", solverStages).
+			IF vehiclePlanUsed {
+				solverOptions:ADD("spoolUp", vehiclePlan["Options"]["spoolUp"]).
+				solverOptions:ADD("spoolDown", vehiclePlan["Options"]["spoolDown"]).
+				solverOptions:ADD("ignitionDelay", startDelayTime).
+			}
+			SET solverSpec TO burnSolveSpec(solverSnapshot, nodeDeltaV(), planStages[lowestUsedStage]["Thrust"], planStages[lowestUsedStage]["mDot"], planStages[lowestUsedStage]["CurrentMass"], solverOptions).
 			LOCAL solverTime IS solverTimeEstimate(solverSpec).
 			IF nodeETA() - t_ign < 1.5 * solverTime SET solverSkip TO "it needs about " + ROUND(solverTime) + " s and the ignition is " + ROUND(nodeETA() - t_ign) + " s away".
 		}
@@ -430,7 +498,7 @@ IF errorCode = "None" {
 		IF NOT abortRequested {
 			// and so can a result that did not finish the burn, did not get close to the node's orbit, or has numbers that a burn does not need.
 			// The shift and tilts are then left at 0, as they are when the solver does not run.
-			LOCAL solverRejection IS solverResultError(solution, solverSpec, t_total).
+			LOCAL solverRejection IS solverResultError(solution, solverSpec, t_total - startDelayTime).	// the simulated burn time starts at the first thrust, t_total at the command
 			// What the solver's simulated burn ends with, compared with the node's orbit, to check it against the orbit that the burn really
 			// made (the same comparison, "actual minus predicted", is at the end of BurnLog.csv): the semi-major axis and eccentricity of the
 			// orbit from the simulated end state, and its position and velocity errors against the node's state at the evaluation time.
@@ -517,11 +585,16 @@ IF errorCode = "None" {
 		logMe:ADD("steerTilt2," + steerTilt2 + ",rad").
 		logMe:ADD("highestUsedStage," + highestUsedStage).
 		logMe:ADD("lowestUsedStage," + lowestUsedStage).
-		logMe:ADD("usedStages:LENGTH,"+ usedStages:LENGTH).
+		logMe:ADD("usedStages:LENGTH,"+ planStages:LENGTH).
+		logMe:ADD("vehicle model," + vehicleStatus).
+		IF vehiclePlanUsed {
+			logMe:ADD("vehicle model start delay," + vehiclePlan["StartDelay"] + ",s").
+			FOR vehicleNote IN vehiclePlan["Notes"] logMe:ADD("vehicle model note," + vehicleNote:REPLACE(",", ";")).
+		}
 		logMe:ADD("a_i," + a_i + ",m/s^2").
 		logMe:ADD("a_f," + a_f + ",m/s^2").
 		logMe:ADD("dV_req," + dV_req + ",m/s").
-		FOR stageNumber IN RANGE(usedStages:LENGTH - 1, -1) {
+		FOR stageNumber IN RANGE(planStages:LENGTH - 1, -1) {
 			SET logMe[0] TO logMe[0] + "Stage " + stageNumber + ",".
 			SET logMe[1] TO logMe[1] + Isp_stg[stageNumber] + ",".
 			SET logMe[2] TO logMe[2] + T_stg[stageNumber] + ",".
@@ -557,7 +630,7 @@ IF errorCode = "None" {
 		PRINT "Node in: " + timeToString(nodeETA()) + ", DeltaV: " + distanceToString(nodeDeltaV():MAG, 3) + "/s".
 		PRINT "Stage  m_dry  m_wet   v_e  dV_avail  m_dot  dv_Prev  dv_Req  t_burn".
 		PRINT "          kg     kg   m/s       m/s   kg/s      m/s     m/s       s".
-		FOR stageNumber IN RANGE(usedStages:LENGTH - 1, -1) {
+		FOR stageNumber IN RANGE(planStages:LENGTH - 1, -1) {
 			PRINT stageNumber:TOSTRING:PADLEFT(5) + ROUND(m_dry_stg[stageNumber], 0):TOSTRING:PADLEFT(7) + ROUND(m_wet_stg[stageNumber], 0):TOSTRING:PADLEFT(7) + ROUND(v_e_stg[stageNumber], 0):TOSTRING:PADLEFT(6) + ROUND(dV_avail_stg[stageNumber], 0):TOSTRING:PADLEFT(10) + ROUND(m_dot_stg[stageNumber], 1):TOSTRING:PADLEFT(7) + ROUND(dv_Prev_stg[stageNumber], 0):TOSTRING:PADLEFT(9) + ROUND(dV_req_stage_stg[stageNumber], 0):TOSTRING:PADLEFT(8) + ROUND(t_burn_req_stg[stageNumber], 2):TOSTRING:PADLEFT(8).
 		}
 		PRINT "Burn Delay, " + timeToString(t_ign, 2).
@@ -898,7 +971,8 @@ IF errorCode = "None" {
 		IF NOT burnWithRCS {
 			SET thrustAccel TO shipInfo["Maximum"]["Thrust"] / shipInfo["CurrentStage"]["CurrentMass"].
 			SET burnThrottleable TO shipInfo["CurrentStage"]["Throttleable"].
-			SET burnMinThrottle TO shipInfo["CurrentStage"]["HighestMinThrottle"].
+			// never below burnThrottleFloor (library.ks), the floor that the solver's simulation and the vehicle model use too
+			SET burnMinThrottle TO MAX(burnThrottleFloor, shipInfo["CurrentStage"]["HighestMinThrottle"]).
 		}
 		LOCAL timeToGo IS 9999.
 		IF thrustAccel > 0 SET timeToGo TO remainingMag / thrustAccel.

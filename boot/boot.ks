@@ -7,14 +7,14 @@ LOCAL lastStock IS FALSE.
 // The scripts that must be on the local drive for loop to run (without their file extensions).
 // The boot file is always required as well. These are also the files that loop loads when it starts, so it is
 // global for loop.ks to use: loop refuses to run them again from the terminal.
-GLOBAL criticalFileNames IS LIST("library", "libraryTransfer", "libraryPID", "librarySolvers", "loop", "loopCommands", "loopTerminal").
+GLOBAL criticalFileNames IS LIST("library", "libraryTransfer", "libraryPID", "librarySolvers", "libraryVehicle", "libraryFlightCommon", "libraryFlightSim", "libraryFlightLive", "loop", "loopCommands", "loopTerminal").
 
 // The priority of the other scripts, for when the local drive does not have room for all of them. After the critical
 // files, the scripts of the high tier are installed, then the medium tier, and then everything else (the low tier). Each
 // list names the scripts of a tier. The scripts that they run (with RUNPATH, RUNONCEPATH or RUN ONCE) are in the same
 // tier, unless they are in a higher one already. See priorityTiers.
-LOCAL highPriorityScripts IS LIST("Exec").
-LOCAL mediumPriorityScripts IS LIST("Inc", "docking", "GravTurnLaunch", "transferCalc", "multiPassBurn").
+LOCAL highPriorityScripts IS LIST("Exec", "Circ").
+LOCAL mediumPriorityScripts IS LIST("Inc", "docking", "launchUPFG", "transferCalc", "multiPassBurn").
 
 // Room that the low priority scripts leave free on the local drive, for the .json files that scripts save there (the
 // command history, tuning, plans and so on). The .json files already on the drive count toward it. The critical files

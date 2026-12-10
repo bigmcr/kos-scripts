@@ -234,7 +234,7 @@ IF mode = 0 {
 		SET endMessage TO "Launch aborted".
 	} ELSE {
 		WAIT 1.
-		stageFunction(0.5, SHIP:PARTS:LENGTH > 200, FALSE, abortKeyPressed@).
+		stageFunction(stagingShortWait, stagingNeedsLongWait(FALSE), FALSE, abortKeyPressed@).
 		PRINT "Initial Stage!".
 		SET mode TO 1.
 	}
@@ -351,7 +351,7 @@ UNTIL mode > 6 {
 		IF isLFFullThrust() {
 			IF GEAR GEAR OFF.
 			SET mode TO 2.
-			stageFunction(0.5, SHIP:PARTS:LENGTH > 200, FALSE, abortKeyPressed@).
+			stageFunction(stagingShortWait, stagingNeedsLongWait(FALSE), FALSE, abortKeyPressed@).
 		}
 	}
 
@@ -407,10 +407,10 @@ UNTIL mode > 6 {
 		IF (shipInfo["Maximum"]["Variable"]["Accel"] <> 0) {
 			SET globalThrottle TO ((maxGs*body_g - shipInfo["Current"]["Constant"]["Accel"]) / shipInfo["Maximum"]["Variable"]["Accel"]).
 		} ELSE SET globalThrottle TO 1.0.
-		// The lowest throttle is the highest minimum throttle of the engines that can be throttled, and at least 5 %. The engines
+		// The lowest throttle is the highest minimum throttle of the engines that can be throttled, and at least burnThrottleFloor (5 %, library.ks). The engines
 		// that cannot be throttled are left out: their thrust does not depend on the throttle, and it is already counted above.
 		// With no engine that can be throttled, there is no variable thrust, and the throttle was set to full.
-		LOCAL throttleFloor IS 0.05.
+		LOCAL throttleFloor IS burnThrottleFloor.
 		FOR engineEntry IN shipInfo["CurrentStage"]["EngineData"] {
 			IF engineEntry["Throttleable"] AND engineEntry["MinThrottle"] > throttleFloor SET throttleFloor TO engineEntry["MinThrottle"].
 		}

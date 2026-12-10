@@ -1,14 +1,20 @@
 @LAZYGLOBAL OFF.
 // First off, define several parameters that are used by multiple files.
 // All of these are default parameters; they can be overridden by any vehicle-specific script file
-GLOBAL physicsWarpPerm TO 2.					// If non-zero, allow physics warping up to the specified level when reasonable
+// If non-zero, allow physics warping up to the specified level when reasonable. The default is 0 (none) for a ship
+// of more than 200 parts when the library is loaded, and 2 otherwise.
+GLOBAL physicsWarpPerm TO CHOOSE 0 IF SHIP:PARTS:LENGTH > 200 ELSE 2.
 GLOBAL maxAOA TO 5.								// Maximum angle of attack. Used as the limits of the pitch PID while in atmosphere
 GLOBAL debug IS TRUE.							// If TRUE, multiple functions will display or log extra info
 GLOBAL stagingSideLoadLimit IS 0.15.			// kPa. Above this side load (see stagingSideLoad), the ship turns toward surface prograde to stage
 GLOBAL stagingMaxRotationRate IS 0.025.			// rad/s. A ship turning to stage has to rotate slower than this before it stages
 GLOBAL stagingSettleTime IS 1.					// s. How long it has to be lined up and rotating that slowly before it stages
+GLOBAL stagingLongWait IS 5.					// s. The wait after a staging that drops parts, in an atmosphere or from a large ship (see stagingWaitTime)
+GLOBAL stagingShortWait IS 0.5.					// s. The wait after any other staging
+GLOBAL stagingLargeShip IS 200.					// parts. A ship with more than this many parts always takes the long wait
 GLOBAL missionTimeOffset TO 0.					// Offset for MISSIONTIME to account for time spent on the launchpad
 GLOBAL g_0 IS CONSTANT:G0.               			// Gravitational acceleration constant (m/s²)
+GLOBAL burnThrottleFloor IS 0.05.					// The lowest throttle (fraction) that a burn or its simulation holds an engine to, whatever the engine's own minimum is
 GLOBAL augerList IS SHIP:PARTSTITLEDPATTERN("Auger").
 GLOBAL smelterList IS SHIP:PARTSTITLEDPATTERN("Smelter").
 GLOBAL facingVector   IS VECDRAW({RETURN SHIP:CONTROLPART:POSITION.}, {RETURN SHIP:FACING:VECTOR * 10.}           , RED,   ".                 Facing", 1, TRUE).
@@ -125,6 +131,35 @@ FUNCTION nextStageDropsParts {
 	RETURN FALSE.
 }
 
+// The waits after a STAGE command are decided here, for stageFunction (loop.ks), stageIfNeeded, and the scripts that follow the same
+// rules without calling them: the vehicle model's staging (libraryVehicle.ks) and launchUPFG's flight staging.
+// Whether a staging takes the long wait when it drops parts: below the top of the atmosphere, or from a large ship.
+// Passed the following
+//			inAtmosphere (boolean, optional, whether the ship is in the atmosphere; the default is that it is below the top of it now)
+//			partCount (scalar, optional, the parts of the ship; the default is the number it has now)
+// Returns TRUE or FALSE
+FUNCTION stagingNeedsLongWait {
+	PARAMETER inAtmosphere IS ALTITUDE < SHIP:BODY:ATM:HEIGHT.
+	PARAMETER partCount IS SHIP:PARTS:LENGTH.
+	RETURN inAtmosphere OR partCount > stagingLargeShip.
+}
+
+// The seconds to wait after a STAGE command. A staging that drops nothing waits no longer than stagingShortWait. One that drops parts
+// waits stagingLongWait if the long wait is forced, and otherwise as long as was asked for.
+// Passed the following
+//			dropsParts (boolean, whether the staging drops parts, see nextStageDropsParts)
+//			requestedWait (scalar, s, what the caller asked for)
+//			forceLongWait (boolean, see stagingNeedsLongWait)
+// Returns a scalar, s
+FUNCTION stagingWaitTime {
+	PARAMETER dropsParts.
+	PARAMETER requestedWait.
+	PARAMETER forceLongWait.
+	IF NOT dropsParts RETURN MIN(requestedWait, stagingShortWait).
+	IF forceLongWait RETURN stagingLongWait.
+	RETURN requestedWait.
+}
+
 // The air load that can push a dropped part sideways, or back, into the ship: the dynamic pressure times the sine of the angle
 // between the ship's facing and its surface velocity. Past 90 degrees the air comes from behind and pushes dropped parts toward
 // the ship, so the whole dynamic pressure counts.
@@ -147,7 +182,8 @@ FUNCTION stagingRecord {
 // Prints the state of the ship at a separation, and adds it to the staging log on the archive if it can be reached.
 // Passed the following
 //			record (lexicon from stagingRecord, taken just before staging)
-//			turn result (string, "No turn", "Settled" or "Timed out")
+//			turn result (string, "No turn", "Settled" or "Timed out"; "Not applied" from a script that stages without the side load
+//				rule, such as launchUPFG, so the limit column does not apply to that row)
 //			turn duration (scalar, seconds spent turning before staging)
 FUNCTION logStagingRecord {
 	PARAMETER separationRecord.
@@ -1673,10 +1709,13 @@ FUNCTION engineCapabilities {
 // Passed the following
 //			stages that could burn, in the order that they would burn (list of shipInfo stage lexicons)
 //			delta V required (scalar, m/s)
+//			delta V available (scalar, m/s, optional: the total that the vehicle model gives, vehicleBurnPlan in libraryVehicle.ks, which knows
+//				drop tanks that the stages' own delta V does not. Default -1: the sum of the stages' delta V)
 // Returns "None" if the burn is feasible, otherwise the reason that it is not (string)
 FUNCTION burnFeasibilityError {
 	PARAMETER usedStages.
 	PARAMETER dV_req.
+	PARAMETER availableDeltaV IS -1.
 
 	IF usedStages:LENGTH = 0 RETURN "Ship has no stages with working engines!".
 
@@ -1698,6 +1737,7 @@ FUNCTION burnFeasibilityError {
 		}
 	}
 
+	IF availableDeltaV >= 0 SET dV_total TO availableDeltaV.
 	IF dV_total < dV_req RETURN "Not enough delta V! Need " + ROUND(dV_req, 1) + " m/s, ship has " + ROUND(dV_total, 1) + " m/s.".
 	RETURN "None".
 }
@@ -2970,13 +3010,15 @@ FUNCTION warpToValuePhysics
 // (WAIT UNTIL condition OR abortKeyPressed(), the loop of a burn, warpToTime and the solvers, which take it as a delegate: abortKeyPressed@).
 // Nothing runs in the background, so the key is only noticed where the script asks.
 // The key is the End key (abortKey), not Enter, which runs scripts from the loop terminal. It is not Escape: a terminal that has focus
-// captures it (the game does not pause), but kOS does not deliver it as a character (tested in the game). All the keys that were typed since the last call are read and thrown
-// away, so that they do not run commands in the loop terminal after the script ends.
+// captures it (the game does not pause), but kOS does not deliver it as a character (tested in the game). All the keys that were typed since the last call are read. The
+// others are kept, in order, in typedAhead, and the loop terminal takes them as typed when the script ends, so a command typed during a
+// script (with its Enter) runs then.
 // abortRequested is TRUE once the key was pressed and stays TRUE until the next resetAbort(), so every later check agrees, and a script
 // that ran this one can look at it after it returns.
 GLOBAL abortRequested IS FALSE.
 GLOBAL abortKey IS TERMINAL:INPUT:ENDCURSOR.
 GLOBAL abortNote IS "".												// why a script set abortRequested itself, for stopReason ("" if it did not)
+GLOBAL typedAhead IS "".											// the keys other than abortKey that abortKeyPressed read, for the loop terminal
 
 // Clears the abort request.
 FUNCTION resetAbort {
@@ -2989,7 +3031,9 @@ FUNCTION resetAbort {
 // its maneuver node is gone) and then every later check agrees.
 FUNCTION abortKeyPressed {
 	UNTIL NOT TERMINAL:INPUT:HASCHAR {
-		IF TERMINAL:INPUT:GETCHAR() = abortKey SET abortRequested TO TRUE.
+		LOCAL typedKey IS TERMINAL:INPUT:GETCHAR().
+		IF typedKey = abortKey SET abortRequested TO TRUE.
+		ELSE SET typedAhead TO typedAhead + typedKey.
 	}
 	RETURN abortRequested.
 }
@@ -4101,6 +4145,62 @@ FUNCTION VESSELEXISTS {
 }
 
 
+// The rules for when a staging is needed, from facts only, so that the ship in flight (stageIfNeeded) and the simulated one
+// (vehicleStaging, libraryVehicle.ks) follow the same ones. Passed the following:
+//   engineFacts (list of lexicons, one for each engine that can push the ship, or each group of them that acts together:
+//                "Ignition" (it is lit), "Flameout" (it has flamed out), "Stage" (the staging that lights it) and
+//                "DecoupledIn" (the staging that drops it))
+//   stageFacts (list of lexicons, from the highest stage number down: "DecoupledIn", "Capacity" (what its tanks can hold) and
+//               "Propellant" (what they hold))
+//   thrustSeen (boolean, whether the engines of the current stage have been seen producing thrust, see stageIfNeeded)
+//   currentStage (the number of the stage that the next STAGE command fires)
+//   emptyBelow (the propellant, in the units of stageFacts, under which the next parts to be dropped count as empty)
+// The next parts to be dropped are those with the highest DecoupledIn that have such an engine or can hold propellant.
+// Returns a lexicon of "Reason" (see stageIfNeeded: "flameout", "max thrust", "resources" or "None"), "Thrusting" (whether an engine is
+// thrusting) and "NextDrop" (the DecoupledIn of the next parts to be dropped, -1 if there are none)
+FUNCTION stagingTrigger {
+	PARAMETER engineFacts, stageFacts, thrustSeen, currentStage, emptyBelow.
+	LOCAL nextDrop IS -1.
+	FOR stageFact IN stageFacts {
+		IF stageFact["Capacity"] > 0 {
+			SET nextDrop TO stageFact["DecoupledIn"].
+			BREAK.
+		}
+	}
+	FOR engineFact IN engineFacts {
+		IF engineFact["DecoupledIn"] > nextDrop SET nextDrop TO engineFact["DecoupledIn"].
+	}
+
+	LOCAL nextCount IS 0.				// engines among the next parts to be dropped
+	LOCAL nextSpent IS 0.				// those of them that have flamed out
+	LOCAL anyThrusting IS FALSE.
+	LOCAL anySpent IS FALSE.
+	LOCAL stagingHelps IS FALSE.
+	FOR engineFact IN engineFacts {
+		LOCAL isNext IS nextDrop >= 0 AND engineFact["DecoupledIn"] = nextDrop.
+		IF isNext SET nextCount TO nextCount + 1.
+		IF NOT engineFact["Ignition"] {
+			IF engineFact["Stage"] < currentStage SET stagingHelps TO TRUE.
+		} ELSE IF engineFact["Flameout"] {
+			SET anySpent TO TRUE.
+			IF isNext SET nextSpent TO nextSpent + 1.
+		} ELSE {
+			SET anyThrusting TO TRUE.
+			IF engineFact["DecoupledIn"] < nextDrop SET stagingHelps TO TRUE.
+		}
+	}
+
+	LOCAL reason IS "None".
+	IF (nextCount > 0 AND nextSpent = nextCount) OR (anySpent AND NOT anyThrusting) SET reason TO "flameout".
+	ELSE IF thrustSeen AND NOT anyThrusting SET reason TO "max thrust".
+	ELSE IF thrustSeen AND nextDrop >= 0 {
+		FOR stageFact IN stageFacts {
+			IF stageFact["DecoupledIn"] = nextDrop AND stageFact["Capacity"] > 0 AND stageFact["Propellant"] < emptyBelow SET reason TO "resources".
+		}
+	}
+	IF NOT stagingHelps SET reason TO "None".
+	RETURN LEXICON("Reason", reason, "Thrusting", anyThrusting, "NextDrop", nextDrop).
+}
 // Stages if it is time to, and returns the reason. Only the engines that can push the ship count (isShipEngine), so separation motors
 // and the engines of cargo are ignored. The next parts to be dropped are those with the highest DECOUPLEDIN that have such an engine
 // or can hold propellant. It is time to stage when
@@ -4129,58 +4229,23 @@ FUNCTION stageIfNeeded {
 
 	IF shipInfo["PartCount"] <> SHIP:PARTS:LENGTH updateShipInfo().
 
-	// the DECOUPLEDIN of the next parts to be dropped, -1 if there are none
-	LOCAL nextDrop IS -1.
+	// the facts that stagingTrigger decides from, as it takes them
+	LOCAL stageFacts IS LIST().
 	FOR stageNumber IN RANGE(shipInfo["NumberOfStages"] - 1, -1) {
-		IF shipInfo["Stage " + stageNumber]["PropellantCapacity"] > 0 {
-			SET nextDrop TO shipInfo["Stage " + stageNumber]["DecoupledIn"].
-			BREAK.
-		}
+		LOCAL stageInfo IS shipInfo["Stage " + stageNumber].
+		stageFacts:ADD(LEXICON("DecoupledIn", stageInfo["DecoupledIn"], "Capacity", stageInfo["PropellantCapacity"], "Propellant", stageInfo["PropellantMass"])).
 	}
 	LOCAL allEngines IS LIST().
 	LIST ENGINES IN allEngines.
-	LOCAL pushingEngines IS LIST().
+	LOCAL engineFacts IS LIST().
 	FOR eachEngine IN allEngines {
-		IF isShipEngine(eachEngine) {
-			pushingEngines:ADD(eachEngine).
-			IF eachEngine:DECOUPLEDIN > nextDrop SET nextDrop TO eachEngine:DECOUPLEDIN.
-		}
+		IF isShipEngine(eachEngine) engineFacts:ADD(LEXICON("Ignition", eachEngine:IGNITION, "Flameout", eachEngine:FLAMEOUT, "Stage", eachEngine:STAGE, "DecoupledIn", eachEngine:DECOUPLEDIN)).
 	}
-
-	LOCAL nextCount IS 0.				// engines among the next parts to be dropped
-	LOCAL nextSpent IS 0.				// those of them that have flamed out
-	LOCAL anyThrusting IS FALSE.
-	LOCAL anySpent IS FALSE.
-	LOCAL stagingHelps IS FALSE.
-	FOR eachEngine IN pushingEngines {
-		LOCAL isNext IS nextDrop >= 0 AND eachEngine:DECOUPLEDIN = nextDrop.
-		IF isNext SET nextCount TO nextCount + 1.
-		IF NOT eachEngine:IGNITION {
-			IF eachEngine:STAGE < STAGE:NUMBER SET stagingHelps TO TRUE.
-		} ELSE IF eachEngine:FLAMEOUT {
-			SET anySpent TO TRUE.
-			IF isNext SET nextSpent TO nextSpent + 1.
-		} ELSE {
-			SET anyThrusting TO TRUE.
-			IF eachEngine:DECOUPLEDIN < nextDrop SET stagingHelps TO TRUE.
-		}
-	}
-	SET shipEnginesThrusting TO anyThrusting.
-
-	LOCAL reason IS "None".
-	IF (nextCount > 0 AND nextSpent = nextCount) OR (anySpent AND NOT anyThrusting) SET reason TO "flameout".
-	ELSE IF thrustSeen AND NOT anyThrusting SET reason TO "max thrust".
-	ELSE IF thrustSeen AND nextDrop >= 0 {
-		FOR stageNumber IN RANGE(0, shipInfo["NumberOfStages"]) {
-			LOCAL stageInfo IS shipInfo["Stage " + stageNumber].
-			IF stageInfo["DecoupledIn"] = nextDrop AND stageInfo["PropellantCapacity"] > 0 AND stageInfo["PropellantMass"] < 1.0 SET reason TO "resources".
-		}
-	}
-	IF NOT stagingHelps SET reason TO "None".
-
+	LOCAL trigger IS stagingTrigger(engineFacts, stageFacts, thrustSeen, STAGE:NUMBER, 1.0).
+	SET shipEnginesThrusting TO trigger["Thrusting"].
+	LOCAL reason IS trigger["Reason"].
 	IF reason <> "None" AND execute {
-		IF longWait AND ALTITUDE < SHIP:BODY:ATM:HEIGHT stageFunction(10, TRUE, FALSE, abortCheck).
-		ELSE stageFunction(0.5, SHIP:PARTS:LENGTH > 200, FALSE, abortCheck).
+		stageFunction(stagingShortWait, stagingNeedsLongWait(longWait AND ALTITUDE < SHIP:BODY:ATM:HEIGHT), FALSE, abortCheck).
 	}
 	RETURN reason.
 }

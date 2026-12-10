@@ -261,7 +261,9 @@ FUNCTION stagingGap {
 	RETURN reactionTime + (MAX(1, stageCommands) - 1) * commandTime.
 }
 
-// Makes the stage list that burnSolveSpec takes (option "stages") from the stages of shipInfo that the burn uses.
+// Makes the stage list that burnSolveSpec takes (option "stages") from the stages of shipInfo that the burn uses, one after the other.
+// (vehicleBurnStages in libraryVehicle.ks makes the same kind of list from the vehicle model, which also knows drop tanks, parallel
+// stages and engines that light later.)
 // Passed the following
 //			usedStages (list of shipInfo stage lexicons, in the order that they burn; Exec's usedStages)
 //			firstIndex, lastIndex (scalars, the positions in usedStages of the first and last stage that the burn uses)
@@ -269,6 +271,9 @@ FUNCTION stagingGap {
 //				iteration. The engines of the next stage light as soon as that command runs. Flown burn: about 0.1 s.)
 //			commandTime (scalar, s, what each further STAGE command takes: the wait of stageFunction and the rebuild of shipInfo. Flown
 //				burns: 1.1 to 1.3 s each. Only matters when a stage in between has no engines of its own.)
+//			throttleFloor (scalar, the lowest throttle that every stage is held to, as a fraction: Exec's burn loop uses
+//				burnThrottleFloor (library.ks) for engines, so the simulated end of the burn tapers the way the real one does. A stage's
+//				own minimum throttle is used when it is higher. 0 for RCS, which has none.)
 // Returns a LIST of lexicons, one per stage, of
 //			"thrust" (N), "flowRate" (kg/s), "wetMass" (kg, of the whole ship when the stage starts), "propellant" (kg, that the stage burns),
 //			"gap" (s with no thrust before the stage starts, see stagingGap; 0 for the first stage), "throttleable" and
@@ -279,14 +284,15 @@ FUNCTION burnStageList {
 	PARAMETER lastIndex.
 	PARAMETER reactionTime IS 0.15.
 	PARAMETER commandTime IS 1.2.
+	PARAMETER throttleFloor IS 0.
 
 	LOCAL stageList IS LIST().
 	FROM {LOCAL index IS firstIndex.} UNTIL index > lastIndex STEP {SET index TO index + 1.} DO {
 		LOCAL stageInfo IS usedStages[index].
 		LOCAL gapTime IS 0.
 		IF index > firstIndex SET gapTime TO stagingGap(usedStages[index - 1]["Number"] - stageInfo["Number"], reactionTime, commandTime).
-		LOCAL lowestThrottle IS 0.
-		IF stageInfo:HASKEY("HighestMinThrottle") SET lowestThrottle TO stageInfo["HighestMinThrottle"].
+		LOCAL lowestThrottle IS throttleFloor.
+		IF stageInfo:HASKEY("HighestMinThrottle") SET lowestThrottle TO MAX(throttleFloor, stageInfo["HighestMinThrottle"]).
 		stageList:ADD(LEXICON("thrust", stageInfo["Thrust"], "flowRate", stageInfo["mDot"], "wetMass", stageInfo["CurrentMass"],
 								"propellant", stageInfo["FuelMass"], "gap", gapTime, "throttleable", stageInfo["Throttleable"],
 								"minThrottle", lowestThrottle)).
@@ -435,7 +441,9 @@ FUNCTION simulateTrajectory {
 				SET propellantLeft TO nextStage["propellant"].
 				SET shipMass TO nextStage["wetMass"].
 				SET gapEnd TO clock + nextStage["gap"].
-				SET level TO 0.
+				// a stage that follows with no gap is the same engines still burning (a tank that ran dry beside a core, see
+				// vehicleBurnStages in libraryVehicle.ks), so its thrust stays where it is
+				IF nextStage["gap"] > 0 SET level TO 0.
 				SET state["throttleable"] TO nextStage["throttleable"].
 				SET state["minThrottle"] TO nextStage["minThrottle"].
 				SET state["stageIndex"] TO stageIndex.

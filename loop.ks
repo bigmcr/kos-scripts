@@ -17,13 +17,12 @@ GLOBAL rawArgumentCommands IS LIST().
 GLOBAL bodList IS LIST().
 LIST BODIES IN bodList.
 
+// Load the critical files (criticalFileNames, set in boot.ks) in the order that it lists them, except loop itself: the libraries first,
+// in the order that they need each other, then loopCommands and loopTerminal. No other script loads a library.
 // avoiding the use of a file extension allows RUNPATH to determine the file extension
-RUNPATH("library").
-RUNPATH("libraryTransfer").
-RUNPATH("libraryPID").
-RUNPATH("librarySolvers").
-RUNPATH("loopCommands").
-RUNPATH("loopTerminal").
+FOR criticalName IN criticalFileNames {
+	IF criticalName <> "loop" RUNPATH(criticalName).
+}
 
 SET STEERINGMANAGER:MAXSTOPPINGTIME TO defaultStoppingTime().		// 1 s stock, 15 s RealFuels
 updateStoppingTime().
@@ -111,7 +110,7 @@ FUNCTION isResidentScript {
 //			nothing
 FUNCTION stageFunction {
 	PARAMETER waitTime IS 0.5.
-	PARAMETER forceLongWait IS SHIP:PARTS:LENGTH > 200.
+	PARAMETER forceLongWait IS stagingNeedsLongWait(FALSE).
 	PARAMETER manualStage IS FALSE.
 	PARAMETER abortCheck IS neverAbort@.
 	LOCAL stageStartTime IS TIME:SECONDS.
@@ -122,8 +121,7 @@ FUNCTION stageFunction {
 	IF not manualStage {
 		// this has to be found before staging, while the parts are still on the ship
 		SET dropsParts TO nextStageDropsParts().
-		IF NOT dropsParts SET waitTime TO MIN(waitTime, 0.5).
-		ELSE IF forceLongWait SET waitTime TO 5.0.
+		SET waitTime TO stagingWaitTime(dropsParts, waitTime, forceLongWait).
 
 		IF dropsParts AND stagingSideLoad() > stagingSideLoadLimit {
 			PRINT "Turning prograde to stage, side load " + ROUND(stagingSideLoad(), 2) + " kPa".
@@ -266,8 +264,13 @@ setLockedThrottle(FALSE).
 UNTIL done {
 	SET forceScreenUpdate TO FALSE.
 	SET tempChar TO "".
-	UNTIL NOT TERMINAL:INPUT:HASCHAR {
-		SET tempChar TO TERMINAL:INPUT:GETCHAR().
+	// the keys that a script's abort checks kept (typedAhead, see abortKeyPressed) were typed before the ones still waiting, so they
+	// come first. A command typed during a script runs when the script ends, as if it had been typed then.
+	UNTIL typedAhead = "" AND NOT TERMINAL:INPUT:HASCHAR {
+		IF typedAhead <> "" {
+			SET tempChar TO typedAhead:SUBSTRING(0, 1).
+			SET typedAhead TO typedAhead:REMOVE(0, 1).
+		} ELSE SET tempChar TO TERMINAL:INPUT:GETCHAR().
 
 		// if the operator entered the "Enter" key, attempt to interpret the input
 		IF tempChar = TERMINAL:INPUT:ENTER {
@@ -290,13 +293,17 @@ UNTIL done {
 				IF isResidentScript(commandName) {
 					SET loopMessage TO commandName + " is already loaded!".
 				}
-				// if there is a valid script, process the arguments for it
-				ELSE IF commandName <> "" AND EXISTS(commandName) {
+				// if there is a valid script, process the arguments for it. A script on the local drive is run from there.
+				// Otherwise, when there is a connection, a script that is only on the archive is found there, unless the
+				// name is one of loop's own commands. The local drive stays the current drive.
+				ELSE IF commandName <> "" AND (EXISTS(commandName) OR (commandName:FIND(":") = -1
+					AND NOT possibleCommands:KEYS:CONTAINS(commandName) AND connectionToKSC() AND EXISTS("0:" + commandName))) {
+					IF NOT EXISTS(commandName) SET argList[0] TO "0:" + commandName.
 					FOR index IN RANGE(1, rawArgs:LENGTH) {argList:ADD(convertArgument(rawArgs[index])).}
 					FOR arg IN RANGE(0, argList:LENGTH) {
 						debugString("Argument " + (arg) + " has the value of " + argList[arg] + " and is of type " + argList[arg]:TYPENAME).
 					}
-					debugString("Running " + argList[0] + " locally with " + (argList:LENGTH - 1) + " arguments").
+					debugString("Running " + argList[0] + " with " + (argList:LENGTH - 1) + " arguments").
 					// remember that this script has run, so that update knows a reboot is needed to change it
 					markScriptRun(commandName).
 					IF (argList:LENGTH = 1) RUNPATH(argList[0]).

@@ -2,6 +2,12 @@
 PARAMETER targetInclination IS 0.
 PARAMETER targetLAN IS 0.
 PARAMETER showVectors IS FALSE.
+// "Both" asks for the solution and then warps to it. For a caller that has work to do in between:
+//		"Choose"			asks only, and sets the global launchWindowNorth (which the caller declares) to its direction
+//		"North" or "South"	warps to the next window that launches that way, without asking
+PARAMETER windowStep IS "Both".
+// degrees that the body still has to turn, after the warp ends, to bring the site into the plane. Used with "North" and "South"
+PARAMETER leadDegrees IS 0.
 
 CLEARSCREEN.
 
@@ -77,25 +83,29 @@ IF (targetInclination <> 0) OR (targetLAN <> 0) {
     LOCAL useAlternate IS ABS(COS(LAN)) >= 0.1.
     LOCAL error IS "None".
     LOCAL solutionType IS "None".
-    IF (ABS(i_t) < ABS(LAT)) AND (i_t <> 0) SET error TO "Inclination too low for launch site".
-    IF (error = "None") AND (i_t <> 0) AND ABS(LAT - i_t) >= 0.1 {
+    // An inclination equal to the latitude is common (transferCalc raises a plane to the latitude of the site), and the
+    // latitude that is measured now may differ a little from it, so a small shortfall is allowed
+    IF (ABS(i_t) < ABS(LAT) - 0.01) AND (i_t <> 0) SET error TO "Inclination too low for launch site".
+    // within that allowance the square root is taken as 0, which gives the one window, where the site just touches the plane
+    LOCAL rootTerm IS SQRT(MAX(0, COS(LAT)^2 - COS(i_t)^2)).
+    IF (error = "None") AND (i_t <> 0) {
       IF useAlternate {
-        SET y_pos TO -(sin(LAN)*(cos(LAN)*sqrt(cos(LAT)^2 - cos(i_t)^2) - sin(LAN)*sin(LAT)*cos(i_t)) + sin(LAT)*cos(i_t))/(cos(LAN)*sin(i_t)).
-        SET x_pos TO  (cos(LAN)*sqrt(cos(LAT)^2 - cos(i_t)^2) - sin(LAN)*sin(LAT)*cos(i_t))/sin(i_t).
+        SET y_pos TO -(sin(LAN)*(cos(LAN)*rootTerm - sin(LAN)*sin(LAT)*cos(i_t)) + sin(LAT)*cos(i_t))/(cos(LAN)*sin(i_t)).
+        SET x_pos TO  (cos(LAN)*rootTerm - sin(LAN)*sin(LAT)*cos(i_t))/sin(i_t).
       } ELSE {
-        SET y_pos TO  (sin(LAN)*sqrt(cos(LAT)^2 - cos(i_t)^2) - cos(LAN)*sin(LAT)*cos(i_t))/sin(i_t).
-        SET x_pos TO -(cos(LAN)*(sin(LAN)*sqrt(cos(LAT)^2 - cos(i_t)^2) - cos(LAN)*sin(LAT)*cos(i_t)) + sin(LAT)*cos(i_t))/(sin(LAN)*sin(i_t)).
+        SET y_pos TO  (sin(LAN)*rootTerm - cos(LAN)*sin(LAT)*cos(i_t))/sin(i_t).
+        SET x_pos TO -(cos(LAN)*(sin(LAN)*rootTerm - cos(LAN)*sin(LAT)*cos(i_t)) + sin(LAT)*cos(i_t))/(sin(LAN)*sin(i_t)).
       }
       SET angle_pos TO normalizeAngle360(-ARCTAN2(y_pos, x_pos) - offset).
       SET deltaLAN_pos TO normalizeAngle360(angle_pos - LNG - launchBody:ROTATIONANGLE).
       SET launchN_pos TO (ABS(normalizeAngle180(angle_pos - LAN)) < 90).
 
       IF useAlternate {
-        SET y_neg TO  (sin(LAN)*(cos(LAN)*sqrt(cos(LAT)^2 - cos(i_t)^2) + sin(LAN)*sin(LAT)*cos(i_t)) - sin(LAT)*cos(i_t))/(cos(LAN)*sin(i_t)).
-        SET x_neg TO -(cos(LAN)*sqrt(cos(LAT)^2 - cos(i_t)^2) + sin(LAN)*sin(LAT)*cos(i_t))/sin(i_t).
+        SET y_neg TO  (sin(LAN)*(cos(LAN)*rootTerm + sin(LAN)*sin(LAT)*cos(i_t)) - sin(LAT)*cos(i_t))/(cos(LAN)*sin(i_t)).
+        SET x_neg TO -(cos(LAN)*rootTerm + sin(LAN)*sin(LAT)*cos(i_t))/sin(i_t).
       } ELSE {
-        SET y_neg TO -(sin(LAN)*sqrt(cos(LAT)^2 - cos(i_t)^2) + cos(LAN)*sin(LAT)*cos(i_t))/sin(i_t).
-        SET x_neg TO  (cos(LAN)*(sin(LAN)*sqrt(cos(LAT)^2 - cos(i_t)^2) + cos(LAN)*sin(LAT)*cos(i_t)) - sin(LAT)*cos(i_t))/(sin(LAN)*sin(i_t)).
+        SET y_neg TO -(sin(LAN)*rootTerm + cos(LAN)*sin(LAT)*cos(i_t))/sin(i_t).
+        SET x_neg TO  (cos(LAN)*(sin(LAN)*rootTerm + cos(LAN)*sin(LAT)*cos(i_t)) - sin(LAT)*cos(i_t))/(sin(LAN)*sin(i_t)).
       }
       SET angle_neg TO normalizeAngle360(-ARCTAN2(y_neg, x_neg) - offset).
       SET deltaLAN_neg TO normalizeAngle360(angle_neg - LNG - launchBody:ROTATIONANGLE).
@@ -119,24 +129,6 @@ IF (targetInclination <> 0) OR (targetLAN <> 0) {
         SET launchN_neg TO (ABS(normalizeAngle180(angle_pos - LAN)) < 90).
 
         SET solutionType TO "Inclination is zero".
-      }
-
-      IF ABS(LAT - i_t) < 0.01 {
-        // if the inclination is equal to the latitude of the launch
-        // site, there will be only one fairly simple solution.
-        SET x_pos TO -sin(LAN)*cos(i_t).
-        SET y_pos TO -cos(LAN)*cos(i_t).
-        SET angle_pos TO normalizeAngle360(-ARCTAN2(y_pos, x_pos) - offset).
-        SET deltaLAN_pos TO normalizeAngle360(angle_pos - LNG - launchBody:ROTATIONANGLE).
-        SET launchN_pos TO (ABS(normalizeAngle180(angle_pos - LAN)) < 90).
-
-        SET y_neg TO y_pos.
-        SET x_neg TO y_pos.
-        SET angle_neg TO angle_pos.
-        SET deltaLAN_neg TO deltaLAN_pos.
-        SET launchN_neg TO launchN_pos.
-
-        SET solutionType TO "Inclination equals latitude".
       }
     }
 
@@ -241,6 +233,19 @@ IF (targetInclination <> 0) OR (targetLAN <> 0) {
   LOCAL vecDraws IS launchWindowVectorsCreate().
 
   LOCAL solutions IS 0.
+
+  // with the direction already known there is nothing to ask
+  IF windowStep = "North" OR windowStep = "South" {
+    SET solutions TO launchWindowTimes(targetInclination, targetLAN, leadDegrees).
+    IF solutions["Error"] <> "None" {
+      PRINT solutions["Error"].
+      SET tempChar TO TERMINAL:INPUT:BACKSPACE.
+    } ELSE {
+      LOCAL wantNorth IS windowStep = "North".
+      SET tempChar TO "+".
+      IF solutions["positive"]["launchN"] <> wantNorth AND solutions["negative"]["launchN"] = wantNorth SET tempChar TO "-".
+    }
+  }
 
   UNTIL (tempChar = TERMINAL:INPUT:ENTER OR     // accept the daylight solutions
          tempChar = TERMINAL:INPUT:BACKSPACE OR // abort launch
@@ -351,7 +356,9 @@ IF (targetInclination <> 0) OR (targetLAN <> 0) {
     SET tempChar TO "Launch".
   }
   CLEARVECDRAWS().
-  IF tempChar = "Launch" {
+  IF tempChar = "Launch" AND windowStep = "Choose" {
+    SET launchWindowNorth TO finalLaunchDirectionIsNorth.
+  } ELSE IF tempChar = "Launch" {
     PRINT "Now waiting until lined up correctly for launch".
     LOCAL launchTime IS TIME:SECONDS + deltaLAN / 360 * BODY:ROTATIONPERIOD.
     // The reason for the loop is because if the timewarp is interrupted, it should auto-resume.

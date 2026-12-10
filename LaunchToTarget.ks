@@ -4,13 +4,14 @@
 // and if none is selected, the script waits until one is.
 PARAMETER targetName IS "Default".
 
+// The altitude of the parking orbit: 5 km above the atmosphere, or 25 km without one. A saved plan has its own
 LOCAL finalAltitude IS 25000.
-IF SHIP:BODY:ATM:EXISTS SET finalAltitude TO SHIP:BODY:ATM:HEIGHT - 5000.
+IF SHIP:BODY:ATM:EXISTS SET finalAltitude TO SHIP:BODY:ATM:HEIGHT + 5000.
 
 CLEARSCREEN.
 
 // The End key aborts the script (see abortKeyPressed in library.ks). It is looked at in every wait and warp, up to the moment that
-// GravTurnLaunch starts. Nothing needs to be pressed for the launch to go ahead.
+// launchUPFG starts, which has its own. Nothing needs to be pressed for the launch to go ahead.
 resetAbort().
 PRINT "Press End to abort".
 
@@ -110,6 +111,14 @@ IF abortRequested {
 		PRINT "Launching into a circular orbit in this plane now, to wait there for the burn.".
 		SET usePlan TO TRUE.
 		SET canLaunch TO TRUE.
+		// the orbit that the ejection burn was designed from, if the plan says and it is clear of the atmosphere
+		IF plan:HASKEY("parkingAltitude") {
+			LOCAL lowestAltitude IS 0.
+			IF SHIP:BODY:ATM:EXISTS SET lowestAltitude TO SHIP:BODY:ATM:HEIGHT.
+			IF plan["parkingAltitude"] > lowestAltitude SET finalAltitude TO plan["parkingAltitude"].
+			ELSE PRINT "The plan's parking orbit is too low, so it is not used.".
+		}
+		PRINT "Parking orbit:    " + distanceToString(finalAltitude, 1).
 		// The plan overrides the plane that would have come from the target's orbit.
 		SET launchInclination TO plan["inclination"].
 		SET launchLAN TO plan["lan"].
@@ -127,7 +136,7 @@ IF abortRequested {
 }
 IF canLaunch {
 	// With a saved plan there is no orbit of the target in this SOI to time the launch against, and the ship waits for the
-	// ejection burn in orbit, so there is no timing wait at all. GravTurnLaunch still waits for the launch site to pass
+	// ejection burn in orbit, so there is no timing wait at all. launchUPFG still waits for the launch site to pass
 	// through the plane.
 	IF NOT usePlan {
 		// Figure out how long the target will remain within this SOI, and compare
