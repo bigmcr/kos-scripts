@@ -230,16 +230,7 @@ IF planError = "None" {
 		PRINT "Lowest altitude " + ROUND(lowestAltitude / 1000, 1) + " km, longest span " + timeToString(maxSpan) + ", period " + timeToString(periodNow).
 		IF replan PRINT "Replanning: " + remainingPlanned + " of the " + savedPlan["passes"]:LENGTH + " passes of plan " + savedPlan["revision"] + " were still ahead".
 		IF NOT ppassIsLit(context["P"], sunDirection, centralBody:RADIUS) PRINT "The node's position is in the shadow of " + centralBody:NAME + " (nothing here can move it, only shorten the burns in it)".
-
-		// is one burn safe? Then there is nothing to split
-		LOCAL remainder IS MOD(targetUT - firstPassUT, periodNow).
-		IF NOT replan AND (remainder < 5 OR periodNow - remainder < 5) {
-			LOCAL singleCheck IS ppassBuild(context, 1, 0, 0, targetUT).
-			IF singleCheck["problem"] = "None" {
-				SET planMessage TO "One burn is safe (lowest " + ROUND((singleCheck["lowest"] - centralBody:RADIUS) / 1000, 1) + " km): no passes needed".
-				SET planError TO "Nothing to do".
-			}
-		}
+		// (A burn that would be safe in one piece is split all the same: running the script asks for the passes.)
 	}
 
 	// the biggest first piece that keeps its lowest altitude above the limit (a bisection of the quick estimate)
