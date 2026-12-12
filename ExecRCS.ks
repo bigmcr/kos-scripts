@@ -12,4 +12,4 @@ PARAMETER faceSun IS FALSE.
 PARAMETER suppressPrinting IS FALSE.
 
 // Exec's parameters are: ullage (0, there is none), use RCS for rotation (TRUE), face the Sun, suppress printing, use RCS for thrust (TRUE)
-RUNPATH("Exec", 0, TRUE, faceSun, suppressPrinting, TRUE).
+runShipOrArchive("Exec", 0, TRUE, faceSun, suppressPrinting, TRUE).

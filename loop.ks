@@ -294,11 +294,10 @@ UNTIL done {
 					SET loopMessage TO commandName + " is already loaded!".
 				}
 				// if there is a valid script, process the arguments for it. A script on the local drive is run from there.
-				// Otherwise, when there is a connection, a script that is only on the archive is found there, unless the
+				// Otherwise, when there is a connection, a script that is only on the archive is run from there, unless the
 				// name is one of loop's own commands. The local drive stays the current drive.
 				ELSE IF commandName <> "" AND (EXISTS(commandName) OR (commandName:FIND(":") = -1
 					AND NOT possibleCommands:KEYS:CONTAINS(commandName) AND connectionToKSC() AND EXISTS("0:" + commandName))) {
-					IF NOT EXISTS(commandName) SET argList[0] TO "0:" + commandName.
 					FOR index IN RANGE(1, rawArgs:LENGTH) {argList:ADD(convertArgument(rawArgs[index])).}
 					FOR arg IN RANGE(0, argList:LENGTH) {
 						debugString("Argument " + (arg) + " has the value of " + argList[arg] + " and is of type " + argList[arg]:TYPENAME).
@@ -306,13 +305,13 @@ UNTIL done {
 					debugString("Running " + argList[0] + " with " + (argList:LENGTH - 1) + " arguments").
 					// remember that this script has run, so that update knows a reboot is needed to change it
 					markScriptRun(commandName).
-					IF (argList:LENGTH = 1) RUNPATH(argList[0]).
-					IF (argList:LENGTH = 2) RUNPATH(argList[0], argList[1]).
-					IF (argList:LENGTH = 3) RUNPATH(argList[0], argList[1], argList[2]).
-					IF (argList:LENGTH = 4) RUNPATH(argList[0], argList[1], argList[2], argList[3]).
-					IF (argList:LENGTH = 5) RUNPATH(argList[0], argList[1], argList[2], argList[3], argList[4]).
-					IF (argList:LENGTH = 6) RUNPATH(argList[0], argList[1], argList[2], argList[3], argList[4], argList[5]).
-					IF (argList:LENGTH = 7) RUNPATH(argList[0], argList[1], argList[2], argList[3], argList[4], argList[5], argList[6]).
+					IF (argList:LENGTH = 1) runShipOrArchive(argList[0]).
+					IF (argList:LENGTH = 2) runShipOrArchive(argList[0], argList[1]).
+					IF (argList:LENGTH = 3) runShipOrArchive(argList[0], argList[1], argList[2]).
+					IF (argList:LENGTH = 4) runShipOrArchive(argList[0], argList[1], argList[2], argList[3]).
+					IF (argList:LENGTH = 5) runShipOrArchive(argList[0], argList[1], argList[2], argList[3], argList[4]).
+					IF (argList:LENGTH = 6) runShipOrArchive(argList[0], argList[1], argList[2], argList[3], argList[4], argList[5]).
+					IF (argList:LENGTH = 7) runShipOrArchive(argList[0], argList[1], argList[2], argList[3], argList[4], argList[5], argList[6]).
 					// stay on the local drive, and in its top folder, whatever the script did
 					SWITCH TO 1.
 					IF (argList:LENGTH <= 7) {

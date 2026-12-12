@@ -199,7 +199,7 @@ IF canLaunch {
 
 IF canLaunch AND NOT abortRequested {
 	// A saved plan stays on the ship's disk, for the ejection burn and for another try if the launch is given up
-	RUNPATH("launchUPFG", finalAltitude, launchInclination, launchLAN).
+	runShipOrArchive("launchUPFG", finalAltitude, launchInclination, launchLAN).
 } ELSE {
 	PRINT "Launch aborted!".
 	WAIT 1.

@@ -75,15 +75,15 @@ IF thisSatNumber = 1 {
     IF interactive PRINT "AG1 Activated!".
     IF SHIP:ORBIT:ECCENTRICITY > 0.0001 {
       IF interactive PRINT "Circularizing at apoapsis".
-      RUNPATH("circ","apo").
-      RUNPATH("exec",0,false,false,true).
+      runShipOrArchive("circ","apo").
+      runShipOrArchive("exec",0,false,false,true).
       REMOVE NEXTNODE.
     }
 
     IF SHIP:ORBIT:INCLINATION > 0.001 {
       IF interactive PRINT "Executing zero-inclination burn".
-      RUNPATH("inc",0).
-      RUNPATH("exec",0,false,false,true).
+      runShipOrArchive("inc",0).
+      runShipOrArchive("exec",0,false,false,true).
       REMOVE NEXTNODE.
     }
 
@@ -158,15 +158,15 @@ IF thisSatNumber <> 1 {
         PRINT "Executing phasing orbit insertion burn".
       }
       LOCAL timeAtPhaseStart IS TIME:SECONDS.
-      RUNPATH("ChangePeriod", nodeTime - TIME:SECONDS, phaseOrbitPeriod, False).
-      RUNPATH("exec",0,false,false,true).
+      runShipOrArchive("ChangePeriod", nodeTime - TIME:SECONDS, phaseOrbitPeriod, False).
+      runShipOrArchive("exec",0,false,false,true).
       REMOVE NEXTNODE.
       IF interactive PRINT "Now in phasing orbit with period of " + timeToString(SHIP:ORBIT:PERIOD).
 
       IF SHIP:ORBIT:INCLINATION > 0.001 {
         PRINT "Executing zero-inclination burn".
-        RUNPATH("inc",0).
-        RUNPATH("exec",0,false,false,true).
+        runShipOrArchive("inc",0).
+        runShipOrArchive("exec",0,false,false,true).
         REMOVE NEXTNODE.
       }
 
@@ -175,15 +175,15 @@ IF thisSatNumber <> 1 {
         WARPTO(timeAtPhaseStart + 0.75 * phaseOrbitPeriod).
       }
       IF interactive PRINT "Executing circularization burn".
-      RUNPATH("circ", timeToAltitude(desiredFinalAltitude)).
-      RUNPATH("exec",0,false,false,true).
+      runShipOrArchive("circ", timeToAltitude(desiredFinalAltitude)).
+      runShipOrArchive("exec",0,false,false,true).
       REMOVE NEXTNODE.
       IF interactive PRINT "In final orbit".
       SET loopMessage TO SHIP:NAME + " is the " + thisSatNumber + " Comm Sat around " + SHIP:BODY:NAME.
       AG1 OFF.
 
       // Run the same script once again to see the results
-      IF interactive RUNPATH("CommSatOrbit", constellationSize, visualize).
+      IF interactive runShipOrArchive("CommSatOrbit", constellationSize, visualize).
     }
     IF AG2 {
       SET loopMessage TO "CommSatOrbit calculations complete".

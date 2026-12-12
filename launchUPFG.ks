@@ -2461,11 +2461,11 @@ LOCAL FUNCTION flightCircularize {
 	ADD circNode.
 	flightEvent(fly, "Circularization node: " + ROUND(circBurn["prograde"], 1) + " m/s in " + timeToString(apoapsisTime - TIME:SECONDS)).
 	activateOmniAntennae().
-	IF NOT EXISTS("Exec") {
-		flightLogReport(logContext, "Exec is not on this volume, so the circularization burn is not flown. Run exec").
+	IF findScriptPath("Exec") = "" {
+		flightLogReport(logContext, "Exec is not on this ship or the archive, so the circularization burn is not flown. Run exec").
 		RETURN.
 	}
-	RUNPATH("Exec", settings["UllageTime"], settings["RcsInCoast"]).
+	runShipOrArchive("Exec", settings["UllageTime"], settings["RcsInCoast"]).
 	// the node is left if the burn was not made
 	IF NOT abortRequested AND HASNODE {
 		IF NEXTNODE:DELTAV:MAG < 5 REMOVE NEXTNODE.
@@ -2476,7 +2476,7 @@ LOCAL FUNCTION flightCircularize {
 LOCAL FUNCTION flightWindow {
 	PARAMETER windowStep, leadDegrees.
 	SET abortLaunch TO FALSE.
-	RUNPATH("waitForLaunchWindow", ABS(inclinationValue), lanValue, FALSE, windowStep, leadDegrees).
+	IF NOT runShipOrArchive("waitForLaunchWindow", ABS(inclinationValue), lanValue, FALSE, windowStep, leadDegrees) RETURN FALSE.
 	RETURN NOT (abortLaunch OR abortRequested).
 }
 
@@ -2959,7 +2959,7 @@ LOCAL FUNCTION simMain {
 	IF transferMode flightLogReport(logContext, "Insertion through a transfer orbit: engine cutoff at " + distanceToString(atmosphereHeight + transferLowPoint, 1) +
 		", a coast to apoapsis, then " + ROUND(simCircDeltaV()) + " m/s to circularize").
 	ELSE IF transferWanted flightLogReport(logContext, "Direct insertion, since " + transferProblem).
-	IF transferMode AND NOT EXISTS("Exec") flightLogReport(logContext, "WARNING: Exec is not on this volume, so the circularization burn will not be flown by itself").
+	IF transferMode AND NOT EXISTS("1:Exec") flightLogReport(logContext, "WARNING: Exec is not on this ship, so the circularization burn is flown only with a connection to the archive").
 
 	LOCAL orbitPeriod IS simSetCoasts().
 	IF NOT coastPossible {

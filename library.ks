@@ -4088,29 +4088,93 @@ FUNCTION runOnceShipOrArchive {
 		SET targetPath TO "1:" + scriptName.
 	} ELSE IF connectionToKSC() AND EXISTS("0:" + scriptName) {
 		SET targetPath TO "0:" + scriptName.
-	}
+// Clears the screen, says that a script could not be found, and alerts the operator.
+FUNCTION reportMissingScript {
+	PARAMETER scriptName.
+	CLEARSCREEN.
+	LOCAL whereText IS "on this ship or the archive".
+	IF NOT connectionToKSC() SET whereText TO "on this ship, and there is no connection to the archive".
+	PRINT "ERROR: the script " + scriptName + " is not " + whereText + ".".
+	alertOperator().
+}
 
+// The default of the optional arguments of runShipOrArchive and runOnceShipOrArchive: an argument that still has it was not given.
+GLOBAL noScriptArgument IS "no script argument".
+
+// How many of the arguments (a list, in order) were given. The default is a string, so a scalar or boolean is never mistaken for it.
+FUNCTION countScriptArguments {
+	PARAMETER argumentList.
+	LOCAL givenCount IS 0.
+	FOR eachArgument IN argumentList {
+		IF NOT (eachArgument:ISTYPE("String") AND eachArgument = noScriptArgument) SET givenCount TO givenCount + 1.
+	}
+	RETURN givenCount.
+}
+
+// Run Ship Or Archive
+// A RUNPATH that finds the script where it is (see findScriptPath): the script runs every time it is asked for. If it cannot be
+// found, the screen is cleared, the error is printed and the operator is alerted, and the script is not run. Up to six arguments
+// can follow the name.
+// Passed the following:
+//			scriptName (string, see findScriptPath)
+//			firstArgument ... sixthArgument (optional, in order, passed on to the script)
+// Returns TRUE if the script was found and run, FALSE if it was not found
+FUNCTION runShipOrArchive {
+	PARAMETER scriptName.
+	PARAMETER firstArgument IS noScriptArgument.
+	PARAMETER secondArgument IS noScriptArgument.
+	PARAMETER thirdArgument IS noScriptArgument.
+	PARAMETER fourthArgument IS noScriptArgument.
+	PARAMETER fifthArgument IS noScriptArgument.
+	PARAMETER sixthArgument IS noScriptArgument.
+
+	LOCAL targetPath IS findScriptPath(scriptName).
 	IF targetPath = "" {
-		CLEARSCREEN.
-		LOCAL whereText IS "on this ship or the archive".
-		IF NOT connectionToKSC() SET whereText TO "on this ship, and there is no connection to the archive".
-		PRINT "ERROR: the script " + scriptName + " is not " + whereText + ".".
-		alertOperator().
+		reportMissingScript(scriptName).
 		RETURN FALSE.
 	}
+	LOCAL givenCount IS countScriptArguments(LIST(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument)).
+	IF givenCount = 6 RUNPATH(targetPath, firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument).
+	ELSE IF givenCount = 5 RUNPATH(targetPath, firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument).
+	ELSE IF givenCount = 4 RUNPATH(targetPath, firstArgument, secondArgument, thirdArgument, fourthArgument).
+	ELSE IF givenCount = 3 RUNPATH(targetPath, firstArgument, secondArgument, thirdArgument).
+	ELSE IF givenCount = 2 RUNPATH(targetPath, firstArgument, secondArgument).
+	ELSE IF givenCount = 1 RUNPATH(targetPath, firstArgument).
+	ELSE RUNPATH(targetPath).
+	RETURN TRUE.
+}
 
-	// an argument was given if it is not the unused default (a string, so a scalar or boolean is never mistaken for it)
-	LOCAL givenCount IS 0.
-	FOR eachArgument IN LIST(firstArgument, secondArgument, thirdArgument, fourthArgument) {
-		IF NOT (eachArgument:ISTYPE("String") AND eachArgument = runOnceNoArgument) SET givenCount TO givenCount + 1.
+// Run Once Ship Or Archive
+// The same as runShipOrArchive, but with RUNONCEPATH: the script runs only the first time that it is asked for.
+// Passed the following:
+//			scriptName (string, see findScriptPath)
+//			firstArgument ... sixthArgument (optional, in order, passed on to the script)
+// Returns TRUE if the script was found (and run, if it had not run already), FALSE if it was not found
+FUNCTION runOnceShipOrArchive {
+	PARAMETER scriptName.
+	PARAMETER firstArgument IS noScriptArgument.
+	PARAMETER secondArgument IS noScriptArgument.
+	PARAMETER thirdArgument IS noScriptArgument.
+	PARAMETER fourthArgument IS noScriptArgument.
+	PARAMETER fifthArgument IS noScriptArgument.
+	PARAMETER sixthArgument IS noScriptArgument.
+
+	LOCAL targetPath IS findScriptPath(scriptName).
+	IF targetPath = "" {
+		reportMissingScript(scriptName).
+		RETURN FALSE.
 	}
-	IF givenCount = 4 RUNONCEPATH(targetPath, firstArgument, secondArgument, thirdArgument, fourthArgument).
+	LOCAL givenCount IS countScriptArguments(LIST(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument)).
+	IF givenCount = 6 RUNONCEPATH(targetPath, firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument).
+	ELSE IF givenCount = 5 RUNONCEPATH(targetPath, firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument).
+	ELSE IF givenCount = 4 RUNONCEPATH(targetPath, firstArgument, secondArgument, thirdArgument, fourthArgument).
 	ELSE IF givenCount = 3 RUNONCEPATH(targetPath, firstArgument, secondArgument, thirdArgument).
 	ELSE IF givenCount = 2 RUNONCEPATH(targetPath, firstArgument, secondArgument).
 	ELSE IF givenCount = 1 RUNONCEPATH(targetPath, firstArgument).
 	ELSE RUNONCEPATH(targetPath).
 	RETURN TRUE.
 }
+
 // Formats a real-world (wall-clock) duration in seconds, e.g. "9.4s", "4m 09s" or "1h 04m 09s".
 // timeToString counts in game days (KUNIVERSE:HOURSPERDAY hours long) and so is wrong for real time; use this for
 // differences of KUNIVERSE:REALWORLDTIME.

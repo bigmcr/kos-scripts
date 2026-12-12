@@ -228,7 +228,10 @@ LOCAL lastLogTime IS 0.
 IF mode = 0 {
 	PRINT "Mode 0".
 	GLOBAL abortLaunch IS FALSE.
-	IF finalLAN <> "Current" RUNPATH("waitForLaunchWindow", finalInclination, finalLAN, FALSE).
+	IF finalLAN <> "Current" {
+		// without the window script there is no launch
+		IF NOT runShipOrArchive("waitForLaunchWindow", finalInclination, finalLAN, FALSE) SET abortLaunch TO TRUE.
+	}
 	IF abortLaunch OR abortKeyPressed() {
 		SET mode TO 10.
 		SET endMessage TO "Launch aborted".
