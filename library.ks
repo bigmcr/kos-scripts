@@ -4064,6 +4064,53 @@ FUNCTION alertOperator {
 	WAIT 5.
 }
 
+// Run Once Ship Or Archive
+// A RUNONCEPATH that finds the script where it is: on the ship's own drive if it is there, otherwise on the archive. A script is
+// looked for on the ship first, so a copy on the ship is always the one that runs. If it is on neither (or on the archive but there is
+// no connection to it), the screen is cleared, the error is printed and the operator is alerted, and the script is not run.
+// Like RUNONCEPATH, the script runs only the first time that it is asked for. Up to four arguments can follow the name.
+// Passed the following:
+//			scriptName (string, without an extension; a name with a volume in it, such as "0:Suicide Burn", is used as it is)
+//			firstArgument ... fourthArgument (optional, in order, passed on to the script)
+// Returns TRUE if the script was found (and run, if it had not run already), FALSE if it was not found
+GLOBAL runOnceNoArgument IS "runOnceShipOrArchive: no argument".
+FUNCTION runOnceShipOrArchive {
+	PARAMETER scriptName.
+	PARAMETER firstArgument IS runOnceNoArgument.
+	PARAMETER secondArgument IS runOnceNoArgument.
+	PARAMETER thirdArgument IS runOnceNoArgument.
+	PARAMETER fourthArgument IS runOnceNoArgument.
+
+	LOCAL targetPath IS "".
+	IF scriptName:CONTAINS(":") {
+		IF EXISTS(scriptName) SET targetPath TO scriptName.
+	} ELSE IF EXISTS("1:" + scriptName) {
+		SET targetPath TO "1:" + scriptName.
+	} ELSE IF connectionToKSC() AND EXISTS("0:" + scriptName) {
+		SET targetPath TO "0:" + scriptName.
+	}
+
+	IF targetPath = "" {
+		CLEARSCREEN.
+		LOCAL whereText IS "on this ship or the archive".
+		IF NOT connectionToKSC() SET whereText TO "on this ship, and there is no connection to the archive".
+		PRINT "ERROR: the script " + scriptName + " is not " + whereText + ".".
+		alertOperator().
+		RETURN FALSE.
+	}
+
+	// an argument was given if it is not the unused default (a string, so a scalar or boolean is never mistaken for it)
+	LOCAL givenCount IS 0.
+	FOR eachArgument IN LIST(firstArgument, secondArgument, thirdArgument, fourthArgument) {
+		IF NOT (eachArgument:ISTYPE("String") AND eachArgument = runOnceNoArgument) SET givenCount TO givenCount + 1.
+	}
+	IF givenCount = 4 RUNONCEPATH(targetPath, firstArgument, secondArgument, thirdArgument, fourthArgument).
+	ELSE IF givenCount = 3 RUNONCEPATH(targetPath, firstArgument, secondArgument, thirdArgument).
+	ELSE IF givenCount = 2 RUNONCEPATH(targetPath, firstArgument, secondArgument).
+	ELSE IF givenCount = 1 RUNONCEPATH(targetPath, firstArgument).
+	ELSE RUNONCEPATH(targetPath).
+	RETURN TRUE.
+}
 // Formats a real-world (wall-clock) duration in seconds, e.g. "9.4s", "4m 09s" or "1h 04m 09s".
 // timeToString counts in game days (KUNIVERSE:HOURSPERDAY hours long) and so is wrong for real time; use this for
 // differences of KUNIVERSE:REALWORLDTIME.

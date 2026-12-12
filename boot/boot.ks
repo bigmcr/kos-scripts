@@ -11,7 +11,7 @@ GLOBAL criticalFileNames IS LIST("library", "libraryTransfer", "libraryPID", "li
 
 // The priority of the other scripts, for when the local drive does not have room for all of them. After the critical
 // files, the scripts of the high tier are installed, then the medium tier, and then everything else (the low tier). Each
-// list names the scripts of a tier. The scripts that they run (with RUNPATH, RUNONCEPATH or RUN ONCE) are in the same
+// list names the scripts of a tier. The scripts that they run (with RUNPATH, RUNONCEPATH, runOnceShipOrArchive or RUN ONCE) are in the same
 // tier, unless they are in a higher one already. See priorityTiers.
 LOCAL highPriorityScripts IS LIST("Exec", "Circ").
 LOCAL mediumPriorityScripts IS LIST("Inc", "docking", "launchUPFG", "transferCalc", "multiPassBurn").
@@ -648,7 +648,7 @@ FUNCTION reportArchiveDifferences {
 }
 
 // Scripts Called By
-// Looks through the source of a script for the scripts it runs, with RUNPATH, RUNONCEPATH or RUN ONCE followed by
+// Looks through the source of a script for the scripts it runs, with RUNPATH, RUNONCEPATH, runOnceShipOrArchive or RUN ONCE followed by
 // a name in quotes. A script that is run by a name held in a variable cannot be found, and a call that has been
 // commented out is found anyway. The source is read from the archive, or from the local drive if the script
 // is there as a .ks file.
@@ -665,7 +665,7 @@ FUNCTION scriptsCalledBy {
 	IF sourcePath = "" RETURN called.
 	LOCAL source IS OPEN(sourcePath):READALL:STRING.
 	LOCAL upperSource IS source:TOUPPER.
-	FOR keyword IN LIST("RUNPATH(", "RUNONCEPATH(", "RUN ONCE") {
+	FOR keyword IN LIST("RUNPATH(", "RUNONCEPATH(", "RUNONCESHIPORARCHIVE(", "RUN ONCE") {
 		LOCAL position IS upperSource:FIND(keyword).
 		UNTIL position = -1 {
 			LOCAL afterKeyword IS position + keyword:LENGTH.

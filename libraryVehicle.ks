@@ -9,7 +9,7 @@
 // stages can be solved too.
 //
 // Needs library.ks (engineCapabilities, engineStats, correctFuelName, isSpentEngine, shipInfo, g_0) and librarySolvers.ks
-// (stagingGap). It holds functions only. launchUPFG.ks loads it with RUNONCEPATH, and so do Exec.ks and multiPassBurn.ks: they plan
+// (stagingGap). It holds functions only. loop loads it (it is a critical file), and Exec.ks, launchUPFG.ks and multiPassBurn.ks use it: they plan
 // a burn's stages from vehicleBurnPlan, which builds the vehicle from the ship as it is.
 //
 // A vehicle is a lexicon of

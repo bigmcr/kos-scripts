@@ -259,7 +259,7 @@ UNTIL mode > 4 {
 		PRINT "AGL = " + ROUND(aboveGround) + "        " AT (40, 2).
 		PRINT "               " AT (40, 3).
 		PRINT "AGL < 5        " AT (40, 4).
-		RUNONCEPATH("Suicide Burn").
+		runOnceShipOrArchive("Suicide Burn").
 		SET mode TO 6.
 	}
 	WAIT 0.

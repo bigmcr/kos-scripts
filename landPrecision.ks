@@ -231,7 +231,7 @@ UNTIL mode > 4 {
 	// Mode 1 - Suicide burn to the ground
 	IF mode = 1 {
 		SET globalThrottle TO 0.
-		RUNONCEPATH("SuicideBurnRK4").
+		runOnceShipOrArchive("SuicideBurnRK4").
 		SET mode TO 6.
 	}
 	WAIT 0.
