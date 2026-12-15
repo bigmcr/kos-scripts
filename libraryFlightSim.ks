@@ -178,3 +178,133 @@ FUNCTION flightSimAdvance {
 	LOCAL drawRate IS forces["DrawRate"].
 	FOR tankIndex IN drawRate:KEYS SET flightState["Fuel"][tankIndex] TO MAX(0, flightState["Fuel"][tankIndex] - drawRate[tankIndex] * stepTime).
 }
+// ---------------------------------------------------------------- stock drag of any ship, engine first
+// Nothing here is about one ship. The stock game changes the drag of a part with its "pseudo Reynolds number" (air density times
+// airspeed) and with the Mach number, by curves of Physics.cfg. So the drag area is taken as
+//		scale * Reynolds factor * shape(Mach)
+// where "shape" is what those curves give for a blunt body with one face into the air and one away from it, and "scale" (m^2) is
+// the only thing that depends on the ship. The script that flies measures it on the way down. This is stock drag only: FAR works
+// differently.
+
+// The curves of Physics.cfg that are used, as LIST(x, value, tangent in, tangent out)
+GLOBAL dragReynoldsKeys IS LIST(LIST(0, 4, 0, -2975.412), LIST(0.0001, 3, -251.1479, -251.1479), LIST(0.01, 2, -19.63584, -19.63584),
+	LIST(0.1, 1.2, -0.7846036, -0.7846036), LIST(1, 1, 0, 0), LIST(100, 1, 0, 0), LIST(200, 0.82, 0, 0),
+	LIST(500, 0.86, 0.0001932119, 0.0001932119), LIST(1000, 0.9, 0.0000154299, 0.0000154299), LIST(10000, 0.95, 0, 0)).
+GLOBAL dragMachKeys IS LIST(LIST(0, 0.5, 0, 0), LIST(0.85, 0.5, 0, 0), LIST(1.1, 1.3, 0, -0.008100224), LIST(2, 0.7, -0.1104858, -0.1104858),
+	LIST(5, 0.6, 0, 0), LIST(10, 0.85, 0.02198264, 0.02198264), LIST(14, 0.9, 0.007694946, 0.007694946), LIST(25, 0.95, 0, 0)).
+GLOBAL dragTipKeys IS LIST(LIST(0, 1, 0, 0), LIST(0.85, 1.19, 0.6960422, 0.6960422), LIST(1.1, 2.83, 0.730473, 0.730473), LIST(5, 4, 0, 0)).
+GLOBAL dragTailKeys IS LIST(LIST(0, 1, 0, 0), LIST(0.85, 1, 0, 0), LIST(1.1, 0.25, -0.02215106, -0.02487721), LIST(1.4, 0.22, -0.03391732, -0.03391732),
+	LIST(5, 0.15, -0.001198566, -0.001198566), LIST(25, 0.14, 0, 0)).
+GLOBAL dragPowerKeys IS LIST(LIST(0, 1, 0, 0.00715953), LIST(0.85, 1.25, 0.7780356, 0.7780356), LIST(1.1, 2.5, 0.2492796, 0.2492796), LIST(5, 3, 0, 0)).
+// the drag coefficient of a face of the blunt body
+GLOBAL dragFaceCoefficient IS 0.8.
+
+// A Unity curve (Hermite) at a value, held level outside its keys
+FUNCTION curveValue {
+	PARAMETER keyList, atValue.
+	LOCAL lastIndex IS keyList:LENGTH - 1.
+	IF atValue <= keyList[0][0] RETURN keyList[0][1].
+	IF atValue >= keyList[lastIndex][0] RETURN keyList[lastIndex][1].
+	LOCAL lowIndex IS 0.
+	UNTIL atValue <= keyList[lowIndex + 1][0] SET lowIndex TO lowIndex + 1.
+	LOCAL lowKey IS keyList[lowIndex].
+	LOCAL highKey IS keyList[lowIndex + 1].
+	LOCAL width IS highKey[0] - lowKey[0].
+	LOCAL part IS (atValue - lowKey[0]) / width.
+	LOCAL partSquared IS part * part.
+	LOCAL partCubed IS partSquared * part.
+	RETURN (2 * partCubed - 3 * partSquared + 1) * lowKey[1] + (partCubed - 2 * partSquared + part) * lowKey[3] * width +
+		(3 * partSquared - 2 * partCubed) * highKey[1] + (partCubed - partSquared) * highKey[2] * width.
+}
+
+// How the drag of the blunt body changes with the Mach number (the scale that goes with it is in the drag environment)
+FUNCTION dragShapeValue {
+	PARAMETER machNow.
+	RETURN curveValue(dragMachKeys, machNow) * (curveValue(dragTipKeys, machNow) + curveValue(dragTailKeys, machNow)) *
+		dragFaceCoefficient ^ curveValue(dragPowerKeys, machNow).
+}
+
+// A first scale (m^2) for a ship that has not been measured yet, from the size of its box across the facing: what the game's own
+// multipliers (0.8) give for faces of that size. It is often low, and is replaced by the measurement.
+FUNCTION dragScaleFromSize {
+	LOCAL shipBox IS SHIP:BOUNDS.
+	LOCAL boxSize IS shipBox:RELMAX - shipBox:RELMIN.
+	RETURN 0.8 * CONSTANT:PI / 4 * boxSize:X * boxSize:Y.
+}
+
+// What dragForceAt needs: the atmosphere of a body (atmosphereBuild), the speed of sound at each entry of its tables, the scale
+// (see above, it can be changed later), and the two drag factors in evenly spaced tables, so that a lookup goes straight to its
+// entry (a search entry by entry is too slow for a simulation that asks for the drag some hundreds of times). "MachFactors" is
+// dragShapeValue at every 0.025 of a Mach number from 0 to 8, "ReynoldsFactors" DRAG_PSEUDOREYNOLDS at every 0.05 of the base 10
+// logarithm of density times speed, from -4 to 4.
+FUNCTION dragEnvironmentBuild {
+	PARAMETER bodyToUse, dragScale.
+	LOCAL air IS atmosphereBuild(bodyToUse).
+	LOCAL soundList IS LIST().
+	FOR tableRow IN air["Rows"] {
+		// an entry of no temperature (the top of the atmosphere) has the one below it
+		IF tableRow[3] > 0 soundList:ADD(SQRT(bodyToUse:ATM:ADIABATICINDEX * CONSTANT:IDEALGAS * tableRow[3] / bodyToUse:ATM:MOLARMASS)).
+		ELSE soundList:ADD(soundList[soundList:LENGTH - 1]).
+	}
+	LOCAL machFactors IS LIST().
+	FROM {LOCAL entry IS 0.} UNTIL entry > 320 STEP {SET entry TO entry + 1.} DO {
+		machFactors:ADD(dragShapeValue(entry / 40)).
+	}
+	LOCAL reynoldsFactors IS LIST().
+	FROM {LOCAL entry IS 0.} UNTIL entry > 160 STEP {SET entry TO entry + 1.} DO {
+		reynoldsFactors:ADD(curveValue(dragReynoldsKeys, 10 ^ (entry / 20 - 4))).
+	}
+	RETURN LEXICON("Air", air, "Scale", dragScale, "Sound", soundList, "MachFactors", machFactors, "ReynoldsFactors", reynoldsFactors).
+}
+
+// The drag (N) at a height above the ground datum (m) and an airspeed (m/s). The lookups are written out here, not called, since
+// kOS takes long over a function call.
+FUNCTION dragForceAt {
+	PARAMETER dragEnvironment, atAltitude, speedInAir.
+	LOCAL air IS dragEnvironment["Air"].
+	IF atAltitude >= air["Height"] OR speedInAir < 1 RETURN 0.
+	LOCAL tablePosition IS MAX(0, atAltitude) / air["Spacing"].
+	LOCAL lowIndex IS MIN(FLOOR(tablePosition), air["Steps"] - 1).
+	LOCAL partFraction IS MIN(1, tablePosition - lowIndex).
+	LOCAL densityList IS air["Density"].
+	LOCAL airDensity IS densityList[lowIndex] + (densityList[lowIndex + 1] - densityList[lowIndex]) * partFraction.
+	IF airDensity <= 0 RETURN 0.
+	LOCAL soundList IS dragEnvironment["Sound"].
+	LOCAL machPosition IS MIN(319.999, speedInAir / (soundList[lowIndex] + (soundList[lowIndex + 1] - soundList[lowIndex]) * partFraction) * 40).
+	LOCAL machIndex IS FLOOR(machPosition).
+	LOCAL machFactors IS dragEnvironment["MachFactors"].
+	LOCAL dragArea IS machFactors[machIndex] + (machFactors[machIndex + 1] - machFactors[machIndex]) * (machPosition - machIndex).
+	// the Reynolds factor is 1 from 1 to 100, where most of a flight is
+	LOCAL densitySpeed IS airDensity * speedInAir.
+	IF densitySpeed < 1 OR densitySpeed > 100 {
+		LOCAL reynoldsPosition IS MAX(0, MIN(159.999, (LOG10(densitySpeed) + 4) * 20)).
+		LOCAL entry IS FLOOR(reynoldsPosition).
+		LOCAL reynoldsFactors IS dragEnvironment["ReynoldsFactors"].
+		SET dragArea TO dragArea * (reynoldsFactors[entry] + (reynoldsFactors[entry + 1] - reynoldsFactors[entry]) * (reynoldsPosition - entry)).
+	}
+	RETURN 0.5 * airDensity * speedInAir * speedInAir * dragArea * dragEnvironment["Scale"].
+}
+
+// ---------------------------------------------------------------- thrust in an atmosphere
+// The thrust of a list of engines together at five pressures from vacuum to the pressure at the ground, as LIST(pressure, thrust)
+FUNCTION thrustTableBuild {
+	PARAMETER engineList, seaPressure.
+	LOCAL thrustTable IS LIST().
+	FOR share IN LIST(0, 0.25, 0.5, 0.75, 1) {
+		LOCAL total IS 0.
+		FOR oneEngine IN engineList SET total TO total + oneEngine:POSSIBLETHRUSTAT(share * seaPressure).
+		thrustTable:ADD(LIST(share * seaPressure, total)).
+	}
+	RETURN thrustTable.
+}
+
+// The thrust of a thrustTableBuild table at a pressure (atmospheres)
+FUNCTION thrustTableValue {
+	PARAMETER thrustTable, atPressure.
+	IF atPressure <= 0 RETURN thrustTable[0][1].
+	LOCAL lowIndex IS 0.
+	UNTIL lowIndex >= thrustTable:LENGTH - 2 OR atPressure <= thrustTable[lowIndex + 1][0] SET lowIndex TO lowIndex + 1.
+	LOCAL lowRow IS thrustTable[lowIndex].
+	LOCAL highRow IS thrustTable[lowIndex + 1].
+	RETURN lowRow[1] + (highRow[1] - lowRow[1]) * MIN(1, (atPressure - lowRow[0]) / MAX(0.000001, highRow[0] - lowRow[0])).
+}

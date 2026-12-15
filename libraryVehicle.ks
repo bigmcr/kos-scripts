@@ -31,6 +31,8 @@
 //   "Reaction", "Command", "LongWait", "ShortWait" - the times of a staging (see vehicleStaging)
 //   "WalkSeparated"  set by vehiclePhases: whether the walk passed a separation whose engines could be lit later
 //   "Notes"          list of texts about the ship that the caller may report
+//   "KeepStage"      optional (-1 when not given): no staging of this number or lower is done, so what it would drop or light
+//                    is not counted (a lander keeps the stage that has its legs, see vehicleBurnPlan)
 //   "EngineRows"     list of lists, one per engine read, for a log
 //
 // A flight state (vehicleNewState) is a lexicon of "Clock" (s), "Position", "Velocity", "Fuel" (list, kg left in each group), "Lit"
@@ -304,6 +306,8 @@ FUNCTION vehicleStaging {
 	PARAMETER flightState.
 	LOCAL groups IS vehicle["Groups"].
 	LOCAL clusters IS vehicle["Clusters"].
+	LOCAL keepStage IS -1.
+	IF vehicle:HASKEY("KeepStage") SET keepStage TO vehicle["KeepStage"].
 	LOCAL droppedNow IS FALSE.
 	LOCAL working IS TRUE.
 	UNTIL NOT working {
@@ -321,7 +325,7 @@ FUNCTION vehicleStaging {
 			}
 		}
 		IF nextGroup < groups:LENGTH - 1 {
-			IF vehicleDropWanted(vehicle, flightState, nextGroup) {
+			IF groups[nextGroup]["DropStage"] > keepStage AND vehicleDropWanted(vehicle, flightState, nextGroup) {
 				SET droppedNow TO TRUE.
 				SET flightState["First"] TO nextGroup + 1.
 				SET flightState["StageNumber"] TO groups[nextGroup]["DropStage"].
@@ -347,7 +351,7 @@ FUNCTION vehicleStaging {
 				LOCAL cluster IS clusters[clusterIndex].
 				IF cluster["Group"] >= flightState["First"] AND vehicleTank(flightState, cluster) >= 0 {
 					IF flightState["Lit"][clusterIndex] SET anyBurning TO TRUE.
-					ELSE IF cluster["Ignition"] > nextIgnition SET nextIgnition TO cluster["Ignition"].
+					ELSE IF cluster["Ignition"] > nextIgnition AND cluster["Ignition"] > keepStage SET nextIgnition TO cluster["Ignition"].
 				}
 				SET clusterIndex TO clusterIndex + 1.
 			}
@@ -647,6 +651,7 @@ FUNCTION vehicleBurnStages {
 // acceleration limit, as vehicleBurnStages does.
 // Passed the following
 //			buildOptions (lexicon, optional, given to vehicleBuild: "Reaction", "Command", "SpoolUp", "SpoolDown", "IgnitionDelay" ...)
+//			keepStage (scalar, optional, -1: the stage list goes no further than the stagings numbered above this)
 // Returns a lexicon of
 //			"Error" ("None", or why there is no stage list: the caller then plans from shipInfo's stages)
 //			"Stages", "StartDelay", "Options" (as vehicleBurnStages)
@@ -654,6 +659,7 @@ FUNCTION vehicleBurnStages {
 //			"Vehicle" (the vehicle, see the top of this file) and "Notes" (list of texts about the ship that the caller may report)
 FUNCTION vehicleBurnPlan {
 	PARAMETER buildOptions IS LEXICON().
+	PARAMETER keepStage IS -1.
 	LOCAL bodyNow IS SHIP:BODY.
 	LOCAL environment IS LEXICON("HasAtmosphere", bodyNow:ATM:EXISTS, "SeaPressure", 1, "AtmosphereHeight", 0, "BodyRadius", bodyNow:RADIUS).
 	IF bodyNow:ATM:EXISTS {
@@ -667,6 +673,7 @@ FUNCTION vehicleBurnPlan {
 		IF oneEngine:IGNITION AND NOT oneEngine:FLAMEOUT litList:ADD(oneEngine).
 	}
 	LOCAL vehicle IS vehicleBuild(litList, environment, buildOptions).
+	SET vehicle["KeepStage"] TO keepStage.
 	LOCAL startState IS vehicleNewState(vehicle, -SHIP:BODY:POSITION, SHIP:VELOCITY:ORBIT, STAGE:NUMBER).
 	LOCAL converted IS vehicleBurnStages(vehicle, startState).
 	LOCAL totalDeltaV IS 0.

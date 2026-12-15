@@ -3330,6 +3330,9 @@ FUNCTION stopWarpBefore {
 
 // Warp To Time
 // This function timewarps until the system time is the targetTime.
+// The warp is on rails, except for a ship that is flying inside an atmosphere: that is warped with physics, up to physicsWarpPerm.
+// The mode is only changed at normal speed, since a physics warp that is still slowing down when it is switched to on rails stops the
+// engines until it has.
 // If there is an SOI change before the target time, the function will slow down for the SOI change.
 // It warps faster while more than 15 seconds of real time are left (unless the electric charge has fallen to 20% of what it
 // was when the warp started) and slower below 1 second.
@@ -3349,11 +3352,12 @@ FUNCTION warpToTime
 	IF abortCheck:CALL() RETURN 0.
 
 	LOCAL startTime IS TIME:SECONDS.
-	LOCAL timeLeft IS (targetTime - TIME:SECONDS) / KUNIVERSE:TIMEWARP:RATE.
+	// a rate is used only while there are this many seconds of real time left at it: the game takes a few seconds to come down from
+	// a high rate, and the game time that passes meanwhile would otherwise carry past the target
+	LOCAL spareSeconds IS 3.
 
-	SET KUNIVERSE:TIMEWARP:RATE TO 0.
-	WAIT 0.1.
-	SET KUNIVERSE:TIMEWARP:MODE TO "RAILS".
+	SET KUNIVERSE:TIMEWARP:WARP TO 0.
+	WAIT UNTIL KUNIVERSE:TIMEWARP:RATE <= 1 OR abortCheck:CALL().
 
 	// if there is an SOI change before the target time, jump to the SOI change.
 	IF (SHIP:ORBIT:HASNEXTPATCH) AND ((targetTime - TIME:SECONDS) > ETA:TRANSITION) {
@@ -3371,26 +3375,38 @@ FUNCTION warpToTime
 			IF RES:NAME = "ElectricCharge" SET startPower TO RES:AMOUNT/RES:CAPACITY.
 		}
 		LOCAL currentPower IS 1.
-		// continue waiting until there is less than half a second of real time remaining at normal speed
-		UNTIL ((timeLeft < 0.5) AND (KUNIVERSE:TIMEWARP:RATE = 1)) OR abortCheck:CALL() {
+		// continue waiting until there is less than half a second remaining and the warp is over
+		UNTIL ((targetTime - TIME:SECONDS < 0.5) AND (KUNIVERSE:TIMEWARP:RATE <= 1)) OR abortCheck:CALL() {
 			LIST RESOURCES IN RESLIST.
 			FOR RES IN RESLIST {
 				IF RES:NAME = "ElectricCharge" SET currentPower TO RES:AMOUNT/RES:CAPACITY.
 			}
-			// if the rate is still changing, do nothing
-			IF KUNIVERSE:TIMEWARP:ISSETTLED {
-				// calculate how long it will take to get to the target value in real-world seconds
-				SET timeLeft TO (targetTime - TIME:SECONDS) / (KUNIVERSE:TIMEWARP:RATE).
 
-				// warp slower, if not at min rate
-				IF (timeLeft < 1) AND (KUNIVERSE:TIMEWARP:RATE <> 1) {
-					SET KUNIVERSE:TIMEWARP:WARP TO KUNIVERSE:TIMEWARP:WARP - 1.
+			// a ship on the ground can be warped on rails inside an atmosphere, one that is flying in it cannot
+			LOCAL flyingInAir IS SHIP:BODY:ATM:EXISTS AND ALTITUDE < SHIP:BODY:ATM:HEIGHT AND SHIP:STATUS <> "LANDED" AND SHIP:STATUS <> "SPLASHED" AND SHIP:STATUS <> "PRELAUNCH".
+			LOCAL wantedMode IS CHOOSE "PHYSICS" IF flyingInAir ELSE "RAILS".
+			LOCAL rateList IS KUNIVERSE:TIMEWARP:RAILSRATELIST.
+			IF flyingInAir SET rateList TO KUNIVERSE:TIMEWARP:PHYSICSRATELIST.
+			LOCAL highestWarp IS rateList:LENGTH - 1.
+			IF flyingInAir SET highestWarp TO MIN(physicsWarpPerm, highestWarp).
+
+			// the mode is only changed at normal speed
+			IF KUNIVERSE:TIMEWARP:MODE <> wantedMode AND KUNIVERSE:TIMEWARP:RATE > 1 {
+				SET KUNIVERSE:TIMEWARP:WARP TO 0.
+			} ELSE {
+				IF KUNIVERSE:TIMEWARP:MODE <> wantedMode SET KUNIVERSE:TIMEWARP:MODE TO wantedMode.
+
+				// the fastest rate that leaves the spare time
+				LOCAL timeToGo IS targetTime - TIME:SECONDS.
+				LOCAL wantedWarp IS 0.
+				UNTIL wantedWarp >= highestWarp OR rateList[MIN(highestWarp, wantedWarp + 1)] * spareSeconds > timeToGo {
+					SET wantedWarp TO wantedWarp + 1.
 				}
 
-				// warp faster, if not at max rate - this assumes that the next rate is 10x faster than the current rate
-				IF (timeLeft > 15) AND
-				(KUNIVERSE:TIMEWARP:WARP <> KUNIVERSE:TimeWarp:RAILSRATELIST:LENGTH - 1) AND
-				(currentPower > 0.2 * startPower) {
+				// slower at once, even while the rate is still changing; faster one step at a time, once it has settled
+				IF KUNIVERSE:TIMEWARP:WARP > wantedWarp {
+					SET KUNIVERSE:TIMEWARP:WARP TO wantedWarp.
+				} ELSE IF KUNIVERSE:TIMEWARP:WARP < wantedWarp AND KUNIVERSE:TIMEWARP:ISSETTLED AND currentPower > 0.2 * startPower {
 					SET KUNIVERSE:TIMEWARP:WARP TO KUNIVERSE:TIMEWARP:WARP + 1.
 				}
 			}
@@ -3398,7 +3414,9 @@ FUNCTION warpToTime
 		}
 	}
 
+	// back only once the warp is over: until then the ship can not be steered, and the engines give no thrust
 	SET KUNIVERSE:timewarp:warp TO 0.
+	WAIT UNTIL KUNIVERSE:TIMEWARP:RATE <= 1.
 	RETURN TIME:SECONDS - startTime.
 }
 
@@ -3816,40 +3834,43 @@ FUNCTION burnTime {
 // function that estimates a suicide burn with all engines at 100% from the current surface speed: how long it lasts, how far
 // the ship travels during it and the delta V that it needs.
 // Assumes that updateShipInfoCurrent has been run recently.
-// Currently only partially assumes vertical drop
-//   and does NOT assume constant acceleration or gravity.
+// Assumes that the burn is vertical, with all of gravity acting along the velocity: this overestimates the delta V and the
+// distance a little for a ship that still has horizontal speed (conservative).
+// The distance is exact for constant thrust and mass flow, with gravity at the altitude half way down the burn:
+//   s = v_i*t + g*t^2/2 - D, where D is the distance that the thrust itself adds (burnDistance with no initial position or speed).
+// Passed the following
+//			nothing
+// Returns a lexicon of the following:
+//			"distance" - scalar, m, how far the ship travels during the burn (the height that the burn needs)
+//			"time" - scalar, s, how long the burn lasts
+//			"deltaV" - scalar, m/s, the delta V of the burn, including gravity
+//			"deltaVGrav" - scalar, m/s, the part of it that gravity costs
+//			"g_avg" - scalar, m/s^2, the gravity used, at the altitude half way down the burn
 FUNCTION SuicideBurnInfo {
 	LOCAL t IS 1.
-	LOCAL v_i IS -VELOCITY:SURFACE:MAG.
-	LOCAL totalDVNeeded IS VELOCITY:SURFACE:MAG.
+	LOCAL v_i IS VELOCITY:SURFACE:MAG.		// speed to lose, always positive
+	LOCAL totalDVNeeded IS v_i.
 	LOCAL m_dot IS shipInfo["Maximum"]["mDot"].
 	LOCAL v_e IS shipInfo["CurrentStage"]["Isp"] * g_0.
-	LOCAL x_i IS heightAboveGround().
 	LOCAL x_f IS 0.
 	LOCAL x_fOld IS x_f + 20.
-	LOCAL x_avg IS 0.
 	LOCAL g_avg IS 0.
-	LOCAL g_i TO (SHIP:BODY:MU / (ALTITUDE + SHIP:BODY:RADIUS)^2).
 	LOCAL m_i IS SHIP:MASS * 1000.
 	LOCAL gravityDrag IS 0.
 	LOCAL iteration IS 0.
 
-	LOCAL integralOfDistanceAtT0 IS -v_e*m_dot*m_i^2*LN(m_i)/(2*m_dot^3).
-
 	UNTIL ABS(x_fOld - x_f) < 0.01 OR iteration > 25 {	// Until the distance estimate changes by less than 1 centimeter
 		SET iteration TO iteration + 1.
 		SET x_fOld TO x_f.
-		// the below horrible equation is the analytical integration (over time) of the equation for distance. It sucks, I know.
-		SET x_avg TO (t*x_i+(t^2*(v_i+v_e))/2+((t^2/2-(m_i*t)/m_dot)*LN(m_i/(m_i-m_dot*t))-m_dot*((m_i^2*LN(ABS(m_dot*t-m_i)))/(2*m_dot^3)-(m_dot*t^2-2*m_i*t)/(4*m_dot^2)))*v_e-integralOfDistanceAtT0)/t.
-		SET g_avg TO (SHIP:BODY:MU / (ALTITUDE - x_avg + SHIP:BODY:RADIUS)^2).
-		SET t TO m_i * (1 - CONSTANT:E^(-totalDVNeeded/v_e))/m_dot.
+		// gravity at the altitude half way down the burn (x_f is the distance of the previous pass)
+		SET g_avg TO SHIP:BODY:MU / (ALTITUDE - x_f / 2 + SHIP:BODY:RADIUS)^2.
+		SET t TO burnTime(m_i, m_dot, totalDVNeeded, v_e).
 		SET gravityDrag TO t * g_avg.
-		SET x_f TO v_e/m_dot*((m_i-m_dot*t)*LN((m_i-m_dot*t)/m_i)+m_dot*t) - 0.5*g_avg*t^2.
-		SET totalDVNeeded TO ABS(v_i) + gravityDrag.
+		SET x_f TO v_i * t + 0.5 * g_avg * t^2 - burnDistance(0, 0, v_e, m_i, m_dot, t).
+		SET totalDVNeeded TO v_i + gravityDrag.
 	}
 	LOCAL returnMe IS LEXICON().
 	returnMe:ADD(   "distance",           x_f).
-	returnMe:ADD("distanceAvg",         x_avg).
 	returnMe:ADD(      "g_avg",         g_avg).
 	returnMe:ADD(       "time",             t).
 	returnMe:ADD(     "deltaV", totalDVNeeded).

@@ -4,7 +4,7 @@ CLEARSCREEN.
 
 // This landing script uses multiple modes:
 // Mode 0 - Cancel the horizontal speed with the throttle, pitching to control the vertical speed, until it is under 1 m/s
-// Mode 1 - Suicide burn to the ground (SuicideBurnRK4)
+// Mode 1 - Suicide burn to the ground (SuicideBurn)
 
 LOCAL pitchValue IS 0.
 LOCAL headingValue IS 90.
@@ -231,7 +231,7 @@ UNTIL mode > 4 {
 	// Mode 1 - Suicide burn to the ground
 	IF mode = 1 {
 		SET globalThrottle TO 0.
-		runOnceShipOrArchive("SuicideBurnRK4").
+		runOnceShipOrArchive("SuicideBurn").
 		SET mode TO 6.
 	}
 	WAIT 0.

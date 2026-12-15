@@ -365,6 +365,10 @@ FUNCTION stagedBurnTimes {
 //                 the flight at once with that text as the reason (a surface contact, for example).
 //   "abort"       optional delegate () -> boolean (abortKeyPressed@ in library.ks). Checked every 20 steps; when it returns TRUE
 //                 the flight ends where it is with the reason "aborted", and fitTrajectory stops. The results are then not meaningful.
+//   "air"         optional delegate (model, position, velocity) -> the drag force (vector, N, in the frame of the positions). Without
+//                 it the flight is in vacuum. It is read three times a step: at the start, the middle and the end.
+//   "thrustFactor" optional delegate (model, position) -> what the stage thrust is multiplied by at the air pressure there. Read once
+//                 a step.
 //   "residual"    delegate (model, parameters) -> LIST of numbers, the error that fitTrajectory drives to zero. It runs
 //                 simulateTrajectory itself, and decides what is compared with what.
 // The parameters are a LIST of numbers that the fit changes. The core does not look inside them.
@@ -420,6 +424,13 @@ FUNCTION simulateTrajectory {
 
 	LOCAL abortDelegate IS neverAbort@.
 	IF model:HASKEY("abort") SET abortDelegate TO model["abort"].
+	LOCAL hasAir IS model:HASKEY("air").
+	LOCAL airDelegate IS 0.
+	IF hasAir SET airDelegate TO model["air"].
+	LOCAL hasThrustFactor IS model:HASKEY("thrustFactor").
+	LOCAL factorDelegate IS 0.
+	IF hasThrustFactor SET factorDelegate TO model["thrustFactor"].
+	LOCAL thrustFactor IS 1.
 
 	UNTIL steps >= 1500 {
 		// the abort check, every 20 steps (a step takes about 15 ms); the flight ends where it is, and its result is not meaningful
@@ -451,7 +462,9 @@ FUNCTION simulateTrajectory {
 		}
 
 		// what the control wants now
-		LOCAL fullAccel IS burnThrust / shipMass.
+		IF hasThrustFactor SET thrustFactor TO factorDelegate:CALL(model, shipPosition).
+		LOCAL stepThrust IS burnThrust * thrustFactor.
+		LOCAL fullAccel IS stepThrust / shipMass.
 		SET state["position"] TO shipPosition.
 		SET state["velocity"] TO shipVelocity.
 		SET state["clock"] TO clock.
@@ -494,13 +507,14 @@ FUNCTION simulateTrajectory {
 		IF commanded > level AND model["spoolUp"] > 0 SET usedLevel TO (level + newLevel) / 2.
 		IF commanded <= level AND model["spoolDown"] > 0 SET usedLevel TO (level + newLevel) / 2.
 
-		LOCAL accelFirst IS steerDirection * (usedLevel * burnThrust / shipMass).
+		LOCAL accelFirst IS steerDirection * (usedLevel * stepThrust / shipMass).
 		LOCAL velocity1 IS shipVelocity.
+		LOCAL velocity1Position IS shipPosition.
 		LOCAL accel1 IS burnGravity(shipPosition, mu) + accelFirst.
 		LOCAL position2 IS shipPosition + velocity1 * (stepSize / 2).
 		LOCAL velocity2 IS shipVelocity + accel1 * (stepSize / 2).
 		LOCAL midMass IS shipMass - flowRate * usedLevel * stepSize / 2.
-		LOCAL accelMid IS steerDirection * (usedLevel * burnThrust / midMass).
+		LOCAL accelMid IS steerDirection * (usedLevel * stepThrust / midMass).
 		LOCAL accel2 IS burnGravity(position2, mu) + accelMid.
 		LOCAL position3 IS shipPosition + velocity2 * (stepSize / 2).
 		LOCAL velocity3 IS shipVelocity + accel2 * (stepSize / 2).
@@ -508,9 +522,18 @@ FUNCTION simulateTrajectory {
 		LOCAL position4 IS shipPosition + velocity3 * stepSize.
 		LOCAL velocity4 IS shipVelocity + accel3 * stepSize.
 		LOCAL lastMass IS shipMass - flowRate * usedLevel * stepSize.
-		LOCAL accel4 IS burnGravity(position4, mu) + steerDirection * (usedLevel * burnThrust / lastMass).
+		LOCAL accel4 IS burnGravity(position4, mu) + steerDirection * (usedLevel * stepThrust / lastMass).
 		SET shipPosition TO shipPosition + (velocity1 + 2 * velocity2 + 2 * velocity3 + velocity4) * (stepSize / 6).
 		SET shipVelocity TO shipVelocity + (accel1 + 2 * accel2 + 2 * accel3 + accel4) * (stepSize / 6).
+		// Drag is added to the step from its values at the start, the middle and the end, not at the four points of gravity and thrust: it
+		// takes much longer to work out, and changes slowly over a step. The end is found from the drag of the middle.
+		IF hasAir {
+			LOCAL dragStart IS airDelegate:CALL(model, velocity1Position, velocity1) / shipMass.
+			LOCAL dragMiddle IS airDelegate:CALL(model, position2, velocity2 + dragStart * (stepSize / 2)) / midMass.
+			LOCAL dragEnd IS airDelegate:CALL(model, position4, velocity1 + accel1 * stepSize + dragMiddle * stepSize) / lastMass.
+			SET shipVelocity TO shipVelocity + (dragStart + 4 * dragMiddle + dragEnd) * (stepSize / 6).
+			SET shipPosition TO shipPosition + (dragStart + 2 * dragMiddle) * (stepSize^2 / 6).
+		}
 		SET shipMass TO lastMass.
 		SET propellantLeft TO propellantLeft - flowRate * usedLevel * stepSize.
 		SET clock TO clock + stepSize.
