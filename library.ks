@@ -4085,30 +4085,24 @@ FUNCTION alertOperator {
 	WAIT 5.
 }
 
-// Run Once Ship Or Archive
-// A RUNONCEPATH that finds the script where it is: on the ship's own drive if it is there, otherwise on the archive. A script is
-// looked for on the ship first, so a copy on the ship is always the one that runs. If it is on neither (or on the archive but there is
-// no connection to it), the screen is cleared, the error is printed and the operator is alerted, and the script is not run.
-// Like RUNONCEPATH, the script runs only the first time that it is asked for. Up to four arguments can follow the name.
+// Find Script Path
+// Where an external script is: on the ship's own drive if it is there, otherwise on the archive if there is a connection. A copy on
+// the ship is always the one that is used.
 // Passed the following:
-//			scriptName (string, without an extension; a name with a volume in it, such as "0:Suicide Burn", is used as it is)
-//			firstArgument ... fourthArgument (optional, in order, passed on to the script)
-// Returns TRUE if the script was found (and run, if it had not run already), FALSE if it was not found
-GLOBAL runOnceNoArgument IS "runOnceShipOrArchive: no argument".
-FUNCTION runOnceShipOrArchive {
+//			scriptName (string, without an extension; a name with a volume in it, such as "0:SuicideBurn", is used as it is)
+// Returns the path to run (string), or "" if the script was not found
+FUNCTION findScriptPath {
 	PARAMETER scriptName.
-	PARAMETER firstArgument IS runOnceNoArgument.
-	PARAMETER secondArgument IS runOnceNoArgument.
-	PARAMETER thirdArgument IS runOnceNoArgument.
-	PARAMETER fourthArgument IS runOnceNoArgument.
-
-	LOCAL targetPath IS "".
 	IF scriptName:CONTAINS(":") {
-		IF EXISTS(scriptName) SET targetPath TO scriptName.
+		IF EXISTS(scriptName) RETURN scriptName.
 	} ELSE IF EXISTS("1:" + scriptName) {
-		SET targetPath TO "1:" + scriptName.
+		RETURN "1:" + scriptName.
 	} ELSE IF connectionToKSC() AND EXISTS("0:" + scriptName) {
-		SET targetPath TO "0:" + scriptName.
+		RETURN "0:" + scriptName.
+	}
+	RETURN "".
+}
+
 // Clears the screen, says that a script could not be found, and alerts the operator.
 FUNCTION reportMissingScript {
 	PARAMETER scriptName.
