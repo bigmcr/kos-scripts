@@ -48,7 +48,7 @@
 //   departureWindows - how many departure windows to search (see buildTransferWindow)
 //   samplesPerWindow - departure times per window (case 4: in all). -1 chooses a default
 //   tofSamples       - flight times sampled. -1 chooses a default
-//   parkingAltitude  - m, case 1 only: altitude of the orbit to design. -1 chooses 50 km, or 40 km above
+//   parkingAltitude  - m, case 1 only: altitude of the orbit to design. -1 chooses 15 km, or 40 km above
 //                      the atmosphere
 //   captureAltitude  - m above the destination body's surface to capture into a circular orbit, which the
 //                      trajectory is aimed at. -1 chooses 15 km, or 5 km above the atmosphere; or the orbit
@@ -368,7 +368,7 @@ IF errorCode = "None" AND NOT sameSOI {
 		IF SHIP:BODY:NAME = fromOrbitable:NAME SET launchLatitude TO SHIP:LATITUDE.
 		ELSE PRINT "Ship not on " + fromOrbitable:NAME + ": no latitude floor.".
 		IF designAltitude < 0 {
-			SET designAltitude TO 50000.
+			SET designAltitude TO 15000.
 			IF fromOrbitable:ATM:EXISTS SET designAltitude TO fromOrbitable:ATM:HEIGHT + 40000.
 		}
 		SET orbitSpec TO designSpec(fromOrbitable, designAltitude, launchLatitude).
@@ -595,7 +595,7 @@ IF errorCode = "None" {
 			SET reportBurnUT TO departure["burnUT"].
 			// The ship's predicted position at arrival before the node, for checkNodeEncounter.
 			LOCAL plannedArrival IS departure["burnUT"] + reportTimeOfFlight.
-			LOCAL shipBeforeNode IS POSITIONAT(SHIP, plannedArrival).
+			LOCAL shipBeforeNode IS toFixedFrame(POSITIONAT(SHIP, plannedArrival) - SHIP:BODY:POSITION).
 			LOCAL nodeResult IS addEjectionNode(departure).
 			IF debug debugLogValues("Node (same SOI)", nodeResult).
 			PRINT "Node set: burn in " + timeToString(departure["burnUT"] - TIME:SECONDS) + ", " + ROUND(departure["deltaV"], 1) + " m/s.".
@@ -667,7 +667,7 @@ IF errorCode = "None" {
 							LOCAL gameExitUT IS TIME:SECONDS + ejectionPatch:NEXTPATCHETA.
 							// The game's velocity one second after the exit against the plan's (v_1 advanced under the central body's pull).
 							LOCAL checkAfter IS 1.
-							LOCAL gameVelocity IS VELOCITYAT(SHIP, reportTSOI + checkAfter):ORBIT.
+							LOCAL gameVelocity IS toFixedFrame(VELOCITYAT(SHIP, reportTSOI + checkAfter):ORBIT).
 							LOCAL planPull IS reportStats["r_1"]:NORMALIZED * (-window["sunBody"]:MU / reportStats["r_1"]:MAG ^ 2).
 							LOCAL planVelocity IS reportStats["v_1"] + planPull * checkAfter.
 							LOCAL velocityError IS gameVelocity - planVelocity.

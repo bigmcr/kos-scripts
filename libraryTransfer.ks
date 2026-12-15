@@ -55,11 +55,11 @@ FUNCTION porkchopDeltaV {
 
 	// The arc ends at the destination's position at arrival.
 	LOCAL arrivalTime IS departureTime + timeOfFlight.
-	LOCAL r_1 IS absolutePosition(fromBody, departureTime) - absolutePosition(sunBody, departureTime).
-	LOCAL r_2 IS absolutePosition(toBody, arrivalTime) - absolutePosition(sunBody, arrivalTime).
+	LOCAL r_1 IS toFixedFrame(absolutePosition(fromBody, departureTime) - absolutePosition(sunBody, departureTime)).
+	LOCAL r_2 IS toFixedFrame(absolutePosition(toBody, arrivalTime) - absolutePosition(sunBody, arrivalTime)).
 
-	LOCAL fromBodyVelocity IS absoluteVelocity(fromBody, departureTime) - absoluteVelocity(sunBody, departureTime).
-	LOCAL toBodyVelocity IS absoluteVelocity(toBody, arrivalTime) - absoluteVelocity(sunBody, arrivalTime).
+	LOCAL fromBodyVelocity IS toFixedFrame(absoluteVelocity(fromBody, departureTime) - absoluteVelocity(sunBody, departureTime)).
+	LOCAL toBodyVelocity IS toFixedFrame(absoluteVelocity(toBody, arrivalTime) - absoluteVelocity(sunBody, arrivalTime)).
 
 	LOCAL bestTotalDV IS invalidDeltaV.
 	LOCAL winningTrajectory IS 0.
@@ -699,6 +699,26 @@ FUNCTION lambertTimeResidual {
 // Orbit propagation
 // ----------------------------------------------------------------------------
 
+// Below a body's inverse-rotation altitude (100 km at Kerbin, the pad included) KSP's raw axes turn with the
+// body, so a vector kept for later no longer lines up with one just read. The vectors here are therefore held in
+// one fixed frame, the raw axes as they were when this file loaded: every vector read from the game goes through
+// toFixedFrame. SOLARPRIMEVECTOR is fixed in space, so how far it has moved since then is how far the axes turned.
+GLOBAL fixedPrimeVector IS SOLARPRIMEVECTOR:NORMALIZED.
+
+FUNCTION toFixedFrame {
+	PARAMETER rawVector.
+
+	LOCAL nowPrime IS SOLARPRIMEVECTOR:NORMALIZED.
+	LOCAL turnCross IS VCRS(nowPrime, fixedPrimeVector).
+	LOCAL turnSine IS turnCross:MAG.
+	IF turnSine < 1e-12 RETURN rawVector.
+	LOCAL turnCosine IS VDOT(nowPrime, fixedPrimeVector).
+	LOCAL turnAxis IS turnCross / turnSine.
+	// Rodrigues' rotation, in doubles (a kOS Direction is single precision).
+	RETURN rawVector * turnCosine + VCRS(turnAxis, rawVector) * turnSine
+		+ turnAxis * (VDOT(turnAxis, rawVector) * (1 - turnCosine)).
+}
+
 // The state (relative to the central body) of a spec's real orbit at a UT, from the game's prediction.
 // Needs "orbitable" and "central" (attachLiveOrbit). POSITIONAT holds the central body at its position
 // now, so that is what is subtracted. ut must be before the spec's "patchUT".
@@ -707,8 +727,8 @@ FUNCTION orbitStateAt {
 	PARAMETER orbitSpec.
 	PARAMETER ut.
 
-	RETURN LEXICON("position", POSITIONAT(orbitSpec["orbitable"], ut) - orbitSpec["central"]:POSITION,
-					"velocity", VELOCITYAT(orbitSpec["orbitable"], ut):ORBIT).
+	RETURN LEXICON("position", toFixedFrame(POSITIONAT(orbitSpec["orbitable"], ut) - orbitSpec["central"]:POSITION),
+					"velocity", toFixedFrame(VELOCITYAT(orbitSpec["orbitable"], ut):ORBIT)).
 }
 
 
@@ -870,7 +890,7 @@ FUNCTION orbitSpecFromVessel {
 	PARAMETER vesselObject IS SHIP.
 
 	LOCAL parentBody IS vesselObject:BODY.
-	LOCAL liveSpec IS attachLiveOrbit(makeOrbitSpec(vesselObject:POSITION - parentBody:POSITION, vesselObject:VELOCITY:ORBIT,
+	LOCAL liveSpec IS attachLiveOrbit(makeOrbitSpec(toFixedFrame(vesselObject:POSITION - parentBody:POSITION), toFixedFrame(vesselObject:VELOCITY:ORBIT),
 											TIME:SECONDS, parentBody:MU, bodyClearanceRadius(parentBody)),
 							vesselObject, parentBody).
 	// Size and period come from the game's own orbit: from one state vector the period is off by parts per
@@ -929,7 +949,7 @@ FUNCTION designParkingOrbit {
 	PARAMETER vExit.
 
 	LOCAL plane IS computeRecommendedParkingPlane(designSpecification["body"], vExit, designSpecification["latitude"]).
-	LOCAL planeNormal IS getOrbitPlaneNormal(designSpecification["body"], plane["inclination"], plane["lan"]).
+	LOCAL planeNormal IS toFixedFrame(getOrbitPlaneNormal(designSpecification["body"], plane["inclination"], plane["lan"])).
 	LOCAL state IS circularOrbitState(planeNormal, designSpecification["radius"], designSpecification["mu"], 0).
 
 	LOCAL spec IS makeOrbitSpec(state["position"], state["velocity"], 0, designSpecification["mu"], designSpecification["minPeriapsis"]).
@@ -1592,13 +1612,13 @@ FUNCTION transferDeltaV {
 	IF seed:HASKEY("departureUT") SET haveDeparture TO seed["departureUT"] = tSOI.
 	IF NOT haveDeparture {
 		SET seed["departureUT"] TO tSOI.
-		SET seed["departurePosition"] TO absolutePosition(fromBody, tSOI) - absolutePosition(sunBody, tSOI).
-		SET seed["departureVelocity"] TO absoluteVelocity(fromBody, tSOI) - absoluteVelocity(sunBody, tSOI).
+		SET seed["departurePosition"] TO toFixedFrame(absolutePosition(fromBody, tSOI) - absolutePosition(sunBody, tSOI)).
+		SET seed["departureVelocity"] TO toFixedFrame(absoluteVelocity(fromBody, tSOI) - absoluteVelocity(sunBody, tSOI)).
 	}
 	LOCAL departurePosition IS seed["departurePosition"].
-	LOCAL arrivalPosition IS absolutePosition(toBody, arrivalTime) - absolutePosition(sunBody, arrivalTime).
+	LOCAL arrivalPosition IS toFixedFrame(absolutePosition(toBody, arrivalTime) - absolutePosition(sunBody, arrivalTime)).
 	LOCAL fromBodyVelocity IS seed["departureVelocity"].
-	LOCAL toBodyVelocity IS absoluteVelocity(toBody, arrivalTime) - absoluteVelocity(sunBody, arrivalTime).
+	LOCAL toBodyVelocity IS toFixedFrame(absoluteVelocity(toBody, arrivalTime) - absoluteVelocity(sunBody, arrivalTime)).
 
 	LOCAL bestTotalDV IS invalidDeltaV.
 	LOCAL winningTrajectory IS 0.
@@ -2136,12 +2156,12 @@ FUNCTION addEjectionNode {
 	LOCAL tolerance IS dvVector:MAG * 0.01.
 	LOCAL firstNode IS NODE(ejection["burnUT"], radialDV, normalDV, progradeDV).
 	ADD firstNode.
-	LOCAL nodeError IS (firstNode:DELTAV - dvVector):MAG.
+	LOCAL nodeError IS (toFixedFrame(firstNode:DELTAV) - dvVector):MAG.
 	IF nodeError > tolerance {
 		REMOVE firstNode.
 		LOCAL flippedNode IS NODE(ejection["burnUT"], radialDV, -normalDV, progradeDV).
 		ADD flippedNode.
-		LOCAL flippedError IS (flippedNode:DELTAV - dvVector):MAG.
+		LOCAL flippedError IS (toFixedFrame(flippedNode:DELTAV) - dvVector):MAG.
 		IF flippedError > nodeError {
 			// Neither matches; fall back to the first and let "verified" say so.
 			REMOVE flippedNode.
@@ -2161,7 +2181,7 @@ FUNCTION addEjectionNode {
 //   ejection     - the node's burn, as addEjectionNode took it
 //   toOrbitable  - the destination; centralBody - the body both orbit
 //   arrivalUT    - the planned arrival
-//   shipBefore   - POSITIONAT(SHIP, arrivalUT), taken before the node was added
+//   shipBefore   - POSITIONAT(SHIP, arrivalUT) from the central body, in the fixed frame, taken before the node
 //   aimOffset    - statsOut["Aim Offset"], or V(0, 0, 0)
 //   captureRadius - m from the destination body's centre the plan passes it at (0 for none, or a vessel). With
 //                  one, the destination's gravity bends the path away from the aim point, so the game's
@@ -2196,10 +2216,10 @@ FUNCTION checkNodeEncounter {
 		SET result["gameApoapsis"] TO nodeOrbit:APOAPSIS.
 	}
 
-	LOCAL shipAfter IS POSITIONAT(SHIP, arrivalUT).
+	LOCAL shipAfter IS toFixedFrame(POSITIONAT(SHIP, arrivalUT) - SHIP:BODY:POSITION).
 	SET result["nodeMoved"] TO (shipAfter - shipBefore):MAG.
 	IF result["nodeMoved"] > 1 {
-		LOCAL targetPosition IS POSITIONAT(toOrbitable, arrivalUT).
+		LOCAL targetPosition IS toFixedFrame(POSITIONAT(toOrbitable, arrivalUT) - SHIP:BODY:POSITION).
 		SET result["miss"] TO (shipAfter - targetPosition):MAG.
 		SET result["deviation"] TO (shipAfter - targetPosition - aimOffset):MAG.
 		SET result["available"] TO TRUE.
@@ -2229,7 +2249,7 @@ FUNCTION checkNodeEncounter {
 
 // The normal of an orbit plane from its inclination and LAN, by rotating the body's spin axis.
 // KSP's coordinates are left-handed: the node is the prime vector turned by +LAN about the spin axis,
-// and the plane tilts by -inclination about the node.
+// and the plane tilts by -inclination about the node. The result is in the raw axes of this moment.
 FUNCTION getOrbitPlaneNormal {
 	PARAMETER centralBody.
 	PARAMETER inclinationDeg.
@@ -2244,13 +2264,13 @@ FUNCTION getOrbitPlaneNormal {
 
 // The minimum-inclination plane that contains v_infinity's direction: its normal is the spin axis
 // projected perpendicular to v_infinity. "verificationResidual" feeds the result back through
-// getOrbitPlaneNormal and should be ~0.
+// getOrbitPlaneNormal and should be ~0. v_infinity is in the fixed frame (toFixedFrame), here and below.
 FUNCTION computeMinimumInclinationPlane {
 	PARAMETER centralBody.
 	PARAMETER vInfinityVector.
 
 	LOCAL equatorialNormal IS centralBody:ANGULARVEL:NORMALIZED.
-	LOCAL primeInPlane IS VXCL(equatorialNormal, SOLARPRIMEVECTOR):NORMALIZED.
+	LOCAL primeInPlane IS VXCL(equatorialNormal, fixedPrimeVector):NORMALIZED.
 	LOCAL eastInPlane IS VCRS(equatorialNormal, primeInPlane):NORMALIZED.
 
 	LOCAL vHat IS vInfinityVector:NORMALIZED.
@@ -2272,7 +2292,7 @@ FUNCTION computeMinimumInclinationPlane {
 		SET lan TO normalizeAngle360(ARCTAN2(VDOT(ascendingNodeDir, eastInPlane), VDOT(ascendingNodeDir, primeInPlane))).
 	}
 
-	LOCAL checkNormal IS getOrbitPlaneNormal(centralBody, inclination, lan).
+	LOCAL checkNormal IS toFixedFrame(getOrbitPlaneNormal(centralBody, inclination, lan)).
 	LOCAL verificationResidual IS 90 - VANG(vInfinityVector, checkNormal).
 
 	RETURN LEXICON("inclination", inclination, "lan", lan, "verificationResidual", verificationResidual).
@@ -2289,7 +2309,7 @@ FUNCTION solveLANForInclination {
 	PARAMETER inclinationDeg.
 
 	LOCAL equatorialNormal IS centralBody:ANGULARVEL:NORMALIZED.
-	LOCAL primeInPlane IS VXCL(equatorialNormal, SOLARPRIMEVECTOR):NORMALIZED.
+	LOCAL primeInPlane IS VXCL(equatorialNormal, fixedPrimeVector):NORMALIZED.
 	LOCAL eastInPlane IS VCRS(equatorialNormal, primeInPlane):NORMALIZED.
 	LOCAL vHat IS vInfinityVector:NORMALIZED.
 
@@ -2348,7 +2368,7 @@ FUNCTION computeRecommendedParkingPlane {
 		// verificationResidual shows it.
 	}
 
-	LOCAL checkNormal IS getOrbitPlaneNormal(centralBody, finalInclination, finalLan).
+	LOCAL checkNormal IS toFixedFrame(getOrbitPlaneNormal(centralBody, finalInclination, finalLan)).
 	LOCAL verificationResidual IS 90 - VANG(vInfinityVector, checkNormal).
 
 	RETURN LEXICON("inclination", finalInclination,
@@ -2733,7 +2753,7 @@ FUNCTION orbitSpecAround {
 	PARAMETER centralBody.
 
 	IF orbitable:ISTYPE("Vessel") AND orbitable:NAME = SHIP:NAME AND orbitable = SHIP RETURN orbitSpecFromVessel(SHIP).
-	RETURN attachLiveOrbit(makeOrbitSpec(orbitable:POSITION - centralBody:POSITION, VELOCITYAT(orbitable, TIME:SECONDS):ORBIT,
+	RETURN attachLiveOrbit(makeOrbitSpec(toFixedFrame(orbitable:POSITION - centralBody:POSITION), toFixedFrame(VELOCITYAT(orbitable, TIME:SECONDS):ORBIT),
 											TIME:SECONDS, centralBody:MU, bodyClearanceRadius(centralBody)),
 							orbitable, centralBody).
 }
